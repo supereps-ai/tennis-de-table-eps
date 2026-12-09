@@ -973,11 +973,14 @@
     /** Plafond de tables simultanées selon l'organisation choisie (somme des floor(taille/2) par poule) */
     function getCurrentMaxTables() {
       const names = getEffectivePlayerNames();
-      if (isPoolsFormatActive(names.length)) {
-        const sizes = getPoolSizes(computePoolAssignment(names), getEffectiveNumPools(names.length));
-        return Math.max(1, Math.min(20, sizes.reduce((acc, sz) => acc + Math.floor(sz / 2), 0)));
-      }
       return getMaxTablesForCount(Math.max(2, names.length));
+    }
+
+    /** Nombre de tables réellement utilisées pour la séance (en poules : une table par poule) */
+    function getSetupTableCount() {
+      const n = getEffectivePlayerNames().length;
+      if (isPoolsFormatActive(n)) return getEffectiveNumPools(n);
+      return Math.min(state.config.numTables, getCurrentMaxTables());
     }
 
     function getCurrentTotalMatches() {
@@ -1823,7 +1826,7 @@
       }
 
       const maxTables = getCurrentMaxTables();
-      const numTables = Math.max(1, Math.min(maxTables, state.config.numTables));
+      const numTables = usePools ? numPools : Math.max(1, Math.min(maxTables, state.config.numTables));
       const players = names.map((name, i) => ({
         id: i + 1,
         number: i + 1,
@@ -1863,6 +1866,7 @@
 
       const tables = Array.from({ length: numTables }, (_, i) => ({
         id: i + 1,
+        pool: usePools ? i : null, // en poules : la table i est réservée à la poule i
         status: 'free', // 'free' | 'proposed' | 'playing'
         matchId: null,
         draftScore1: '',
@@ -1925,6 +1929,11 @@
       const t = state.tournament;
       if (p && Number.isInteger(p.maxMatches)) return p.maxMatches;
       return t ? t.players.length - 1 : 0;
+    }
+
+    /** Poule réservée à une table (null = table partagée en tous contre tous) */
+    function tablePoolFilter(table) {
+      return isPoolTournament() && table && Number.isInteger(table.pool) ? table.pool : null;
     }
 
     function poolBadge(poolIdx) {
@@ -2019,7 +2028,7 @@
      *  - Priorité 3 : minimiser Math.max(lastEnd[u], lastEnd[v]), puis lastEnd[u] + lastEnd[v]
      *  - Priorité 4 : tirage aléatoire uniforme parmi les ex-æquo optimaux.
      */
-    function findOptimalCandidateMatches(busySet, excludeMatchId = null) {
+    function findOptimalCandidateMatches(busySet, excludeMatchId = null, poolFilter = null) {
       const t = state.tournament;
       if (!t) return [];
       const { played, lastEnd } = getEquityMetrics();
@@ -2028,6 +2037,7 @@
         (m) =>
           m.status === 'pending' &&
           m.id !== excludeMatchId &&
+          (poolFilter === null || m.pool === poolFilter) &&
           !busySet.has(m.p1) &&
           !busySet.has(m.p2)
       );
@@ -2077,7 +2087,7 @@
       if (!table) return false;
 
       const busy = getBusyPlayerIds(tableId);
-      const bestCandidates = findOptimalCandidateMatches(busy, excludeMatchId);
+      const bestCandidates = findOptimalCandidateMatches(busy, excludeMatchId, tablePoolFilter(table));
       if (bestCandidates.length === 0) {
         table.status = 'free';
         table.matchId = null;
@@ -2149,7 +2159,7 @@
         currentMatch.tableId = null;
       }
 
-      const optimalAll = findOptimalCandidateMatches(busy);
+      const optimalAll = findOptimalCandidateMatches(busy, null, tablePoolFilter(table));
       const alternatives = optimalAll.filter((m) => !currentMatch || m.id !== currentMatch.id);
 
       if (alternatives.length === 0) {
@@ -2816,6 +2826,19 @@
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
               <!-- Nombre de tables -->
+              ${
+                usePools
+                  ? `
+                <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+                  <span class="block text-sm font-extrabold text-amber-950">🧩 Une table par poule</span>
+                  <div class="text-2xl font-black text-amber-950 tabular-nums">${numPoolsSetup} table${numPoolsSetup > 1 ? 's' : ''}</div>
+                  <p class="text-xs text-amber-900 leading-relaxed">
+                    Table 1 = Poule A, Table 2 = Poule B… Tous les matchs d'une poule se jouent sur sa table.
+                    Les élèves qui ne jouent pas arbitrent ou attendent près de leur table.
+                  </p>
+                </div>
+              `
+                  : `
               <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div class="flex items-center justify-between">
                   <label for="setup-tables-input" class="text-sm font-extrabold text-slate-800">
@@ -2857,6 +2880,8 @@
                       </p>`
                 }
               </div>
+              `
+              }
 
               <!-- Règles spécifiques au mode -->
               ${
@@ -2943,7 +2968,7 @@
               <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Récapitulatif de la session</div>
               <div class="text-base sm:text-lg font-black text-slate-900 mt-0.5">
                 ${effectiveCount} élève${effectiveCount > 1 ? 's' : ''}
-                · ${Math.min(cfg.numTables, maxTables)} table${Math.min(cfg.numTables, maxTables) > 1 ? 's' : ''}
+                · ${getSetupTableCount()} table${getSetupTableCount() > 1 ? 's' : ''}
                 ${usePools ? `· ${numPoolsSetup} poules` : ''}
                 · <span class="${partnership ? 'text-teal-700' : 'text-[#1E40AF]'}">${totalMatches} ${partnership ? 'partenariats' : 'matchs'} au total</span>
               </div>
@@ -3657,27 +3682,34 @@
               const match = table.matchId ? getMatchById(table.matchId) : null;
               const p1 = match ? getPlayer(match.p1) : null;
               const p2 = match ? getPlayer(match.p2) : null;
-              const poolTag = isPoolTournament() && match && Number.isInteger(match.pool) ? poolBadge(match.pool) : '';
+              const tablePool = tablePoolFilter(table);
+              const poolTag = tablePool !== null ? poolBadge(tablePool) : '';
 
               if (table.status === 'free' || !match) {
-                const pendingCount = t.matches.filter((m) => m.status === 'pending').length;
+                const pendingCount = t.matches.filter(
+                  (m) => m.status === 'pending' && (tablePool === null || m.pool === tablePool)
+                ).length;
                 return `
                   <article class="bg-white rounded-3xl border-2 border-dashed border-slate-300 p-6 flex flex-col items-center justify-center text-center min-h-[240px]">
                     <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-black uppercase tracking-wider mb-3">
-                      Table ${table.id} · Libre
+                      Table ${table.id}${tablePool !== null ? ` · ${poolLabel(tablePool)}` : ''} · Libre
                     </span>
                     <div class="text-2xl mb-2">${pendingCount === 0 ? '🏁' : '⏳'}</div>
                     <p class="text-sm font-bold text-slate-700">
                       ${
                         pendingCount === 0
-                          ? 'Plus aucun match à lancer'
+                          ? tablePool !== null
+                            ? 'Poule terminée'
+                            : 'Plus aucun match à lancer'
                           : 'En attente de joueurs disponibles'
                       }
                     </p>
                     <p class="text-xs text-slate-400 mt-1 max-w-xs">
                       ${
                         pendingCount === 0
-                          ? 'Tous les matchs de cette session sont en cours ou terminés.'
+                          ? tablePool !== null
+                            ? `Tous les matchs de la ${poolLabel(tablePool)} sont joués.`
+                            : 'Tous les matchs de cette session sont en cours ou terminés.'
                           : 'Dès qu\'une autre table se libère, le prochain match équitable sera proposé ici.'
                       }
                     </p>
@@ -3761,7 +3793,7 @@
                     <div class="flex items-center gap-2">
                       <span class="w-2.5 h-2.5 rounded-full bg-emerald-300 animate-pulse"></span>
                       <span class="text-sm font-black">Table ${table.id} · En cours${
-                        isPoolTournament() && Number.isInteger(match.pool) ? ` · ${poolLabel(match.pool)}` : ''
+                        tablePool !== null ? ` · ${poolLabel(tablePool)}` : ''
                       }</span>
                     </div>
                     <button
