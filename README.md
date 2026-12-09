@@ -17,8 +17,9 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
 - **Trois modes** : Confrontation (victoire, nul ou défaite), Partenariat (score commun cumulé) et **Compétence** :
   - de 1 à 6 poules de 3 à 6 élèves, avec une table par poule ;
   - avant chaque match, chaque joueur choisit son **contrat de jeu** dans une liste préparée par le professeur ;
-  - chaque point marqué est noté **« contrat »** ou **« classique »** (match en 7 points) ;
-  - niveau de maîtrise obtenu à chaque match :
+  - un match se joue en **1, 2 ou 3 manches** ; chaque manche est gagnée par le premier à **7 points** (contrat + classiques) ;
+  - chaque point marqué est noté **« contrat »** ou **« classique »**, et le contrat peut changer d'une manche à l'autre ;
+  - niveau de maîtrise obtenu à chaque manche :
 
     | Niveau | Condition |
     |---|---|
@@ -28,7 +29,15 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
     | 🟥 Maîtrise insuffisante (rouge) | 4 à 7 points classiques |
     | ⬜ Neutre (blanc) | tous les autres cas |
 
-  - en cas de conflit entre deux niveaux, le plus haut est gardé ; le bilan de l'élève correspond à son meilleur niveau atteint.
+    En cas de conflit entre deux niveaux, le plus haut est gardé.
+  - points de classement à chaque manche :
+
+    | Résultat de la manche | Très bonne | Satisfaisante | Fragile | Insuffisante | Aucune zone |
+    |---|---|---|---|---|---|
+    | Manche gagnée | 5 | 4 | 3 | 2 | — |
+    | Manche perdue | 4 | 3 | 2 | 1 | 0 |
+
+  - bilan de l'élève : sa compétence **selon chaque contrat joué**, puis le détail de chaque match, manche par manche.
 - **Organisation** : tous contre tous, ou **matchs par poules** (de 2 à 8 poules) :
   - répartition aléatoire, en poules de niveau (homogènes) ou en poules hétérogènes (serpentin) ;
   - aperçu modifiable : touchez un élève pour le changer de poule ;

@@ -552,6 +552,11 @@
     .lvl-3 { background-color: #86efac; color: #14532d; border-color: #4ade80; }
     .lvl-2 { background-color: #fde047; color: #713f12; border-color: #facc15; }
     .lvl-1 { background-color: #ffffff; color: #334155; border-color: #cbd5e1; }
+    .grid-cols-\[none\] { grid-template-columns: none; }
+    .min-w-\[56px\] { min-width: 56px; }
+    .ml-1 { margin-left: 0.25rem; }
+    .pl-3 { padding-left: 0.75rem; }
+    .pr-3 { padding-right: 0.75rem; }
     .lvl-0 { background-color: #ef4444; color: #ffffff; border-color: #dc2626; }
     .bg-violet-50 { background-color: #f5f3ff; }
     .border-violet-200 { border-color: #ddd6fe; }
@@ -702,7 +707,8 @@
         phase: 'setup', // 'setup' | 'tournament'
         config: {
           mode: 'confrontation', // 'confrontation' | 'partnership' | 'competence'
-          // Paramètres Mode Compétence : liste des contrats de jeu proposés aux élèves
+          // Paramètres Mode Compétence : manches par match + contrats de jeu proposés aux élèves
+          competenceSets: 1,
           contracts: [
             "Faire déplacer l'adversaire (gauche / droite)",
             'Jouer long, dans le fond de la table',
@@ -1069,6 +1075,36 @@
       return `<span class="inline-block ${sz} rounded-full border font-extrabold whitespace-nowrap lvl-${level}" title="${info.label}">${info.short}</span>`;
     }
 
+    function renderPointsScale() {
+      const row = (label, won) => `
+        <tr>
+          <td class="py-1 pr-2 text-[11px] font-extrabold text-slate-700 whitespace-nowrap">${label}</td>
+          ${[4, 3, 2, 0, 1]
+            .map((lv) =>
+              !won || lv !== 1
+                ? `<td class="py-1 px-0.5 text-center"><span class="inline-block min-w-[56px] px-1.5 py-0.5 rounded-lg border text-[10px] font-black lvl-${lv}">${competencePoints(lv, won)} pt${competencePoints(lv, won) > 1 ? 's' : ''}</span></td>`
+                : `<td class="py-1 px-0.5 text-center text-[10px] text-slate-300">—</td>`
+            )
+            .join('')}
+        </tr>`;
+      return `
+        <div class="overflow-x-auto">
+          <table class="text-left">
+            <thead>
+              <tr class="text-[10px] font-bold text-slate-500">
+                <th></th>
+                ${[4, 3, 2, 0, 1].map((lv) => `<th class="px-0.5 text-center font-bold">${COMPETENCE_LEVELS[lv].short}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${row('Manche gagnée', true)}
+              ${row('Manche perdue', false)}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
     function renderLevelLegend() {
       return `
         <div class="flex flex-wrap items-center gap-1.5">
@@ -1081,6 +1117,82 @@
             .join('')}
         </div>
       `;
+    }
+
+    /** Points de classement d'une manche selon le niveau atteint et le résultat */
+    const COMPETENCE_RANKING_POINTS = {
+      win: { 4: 5, 3: 4, 2: 3, 0: 2, 1: 2 }, // (un vainqueur atteint toujours au moins une zone)
+      loss: { 4: 4, 3: 3, 2: 2, 0: 1, 1: 0 },
+    };
+    function competencePoints(level, won) {
+      const table = won ? COMPETENCE_RANKING_POINTS.win : COMPETENCE_RANKING_POINTS.loss;
+      return table[level] ?? 0;
+    }
+
+    /** Nombre de manches par match (1, 2 ou 3) */
+    function getSetsPerMatch(t = state.tournament) {
+      const raw = t && t.sets !== undefined ? t.sets : state.config.competenceSets;
+      const n = parseInt(raw, 10);
+      return [1, 2, 3].includes(n) ? n : 1;
+    }
+
+    function setCompetenceSets(n) {
+      if (![1, 2, 3].includes(n)) return;
+      state.config.competenceSets = n;
+      saveState();
+      render();
+    }
+
+    function emptySetDraft() {
+      return { c1: 0, k1: 0, c2: 0, k2: 0, contract1: '', contract2: '' };
+    }
+
+    /** Une manche est terminée dès qu'un joueur atteint 7 points (contrat + classiques) */
+    function isSetComplete(sd) {
+      if (!sd) return false;
+      const t1 = (Number(sd.c1) || 0) + (Number(sd.k1) || 0);
+      const t2 = (Number(sd.c2) || 0) + (Number(sd.k2) || 0);
+      return t1 >= COMPETENCE_MATCH_POINTS || t2 >= COMPETENCE_MATCH_POINTS;
+    }
+
+    /** Calcule vainqueur, niveaux et points de classement d'une manche */
+    function finalizeSet(sd) {
+      const c1 = Number(sd.c1) || 0;
+      const k1 = Number(sd.k1) || 0;
+      const c2 = Number(sd.c2) || 0;
+      const k2 = Number(sd.k2) || 0;
+      const winner = c1 + k1 >= c2 + k2 ? 1 : 2;
+      const level1 = computeCompetenceLevel(c1, k1);
+      const level2 = computeCompetenceLevel(c2, k2);
+      return {
+        contract1: sd.contract1 || '',
+        contract2: sd.contract2 || '',
+        c1, k1, c2, k2,
+        level1,
+        level2,
+        winner,
+        pts1: competencePoints(level1, winner === 1),
+        pts2: competencePoints(level2, winner === 2),
+      };
+    }
+
+    /** Manches d'un match (compatibilité avec les matchs enregistrés avant les manches) */
+    function getMatchSets(m) {
+      if (!m) return [];
+      if (Array.isArray(m.sets)) return m.sets;
+      if (m.c1 !== undefined) return [finalizeSet({ c1: m.c1, k1: m.k1, c2: m.c2, k2: m.k2, contract1: m.contract1, contract2: m.contract2 })];
+      return [];
+    }
+
+    /** Écrit les manches d'un match et ses totaux */
+    function applySetsToMatch(match, sets) {
+      match.sets = sets;
+      match.score1 = sets.filter((x) => x.winner === 1).length; // manches gagnées
+      match.score2 = sets.filter((x) => x.winner === 2).length;
+      match.pts1 = sets.reduce((a, x) => a + x.pts1, 0);
+      match.pts2 = sets.reduce((a, x) => a + x.pts2, 0);
+      delete match.c1; delete match.k1; delete match.c2; delete match.k2;
+      delete match.level1; delete match.level2; delete match.contract1; delete match.contract2;
     }
 
     function getCleanContracts(list = state.config.contracts) {
@@ -1147,9 +1259,26 @@
             ＋ Ajouter un contrat
           </button>
           <div class="pt-1 space-y-1.5">
-            <span class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Niveaux de maîtrise (match en ${COMPETENCE_MATCH_POINTS} points)</span>
+            <span class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Manches par match</span>
+            <div class="flex gap-2">
+              ${[1, 2, 3]
+                .map(
+                  (n) => `<button type="button" onclick="setCompetenceSets(${n})" class="flex-1 py-2 rounded-xl text-sm font-black border-2 transition ${
+                    getSetsPerMatch(null) === n ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-violet-200 text-violet-800 hover:bg-violet-100'
+                  }">${n} manche${n > 1 ? 's' : ''}</button>`
+                )
+                .join('')}
+            </div>
+            <p class="text-[11px] text-slate-500">Chaque manche se gagne en étant le premier à ${COMPETENCE_MATCH_POINTS} points (contrat + classiques). Toutes les manches sont jouées.</p>
+          </div>
+          <div class="pt-1 space-y-1.5">
+            <span class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Niveaux de maîtrise (sur chaque manche)</span>
             ${renderLevelLegend()}
-            <p class="text-[11px] text-slate-500">En cas de conflit entre deux niveaux, le plus haut est gardé. Bilan de l'élève = meilleur niveau atteint.</p>
+            <p class="text-[11px] text-slate-500">En cas de conflit entre deux niveaux, le plus haut est gardé.</p>
+          </div>
+          <div class="pt-1 space-y-1.5">
+            <span class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Points de classement (par manche)</span>
+            ${renderPointsScale()}
           </div>
         </div>
       `;
@@ -2071,6 +2200,7 @@
         format: usePools ? 'pools' : 'all',
         contracts: competence ? getCleanContracts() : [],
         matchPoints: COMPETENCE_MATCH_POINTS,
+        sets: getSetsPerMatch(null),
         numPools,
         className: selectedClass ? selectedClass.name : null,
         players,
@@ -2426,52 +2556,105 @@
       showToast(`Match annulé sur la Table ${tableId}.`, 'info');
     }
 
-    function resetCompetenceDraft(table) {
-      table.draftC1 = 0;
-      table.draftK1 = 0;
-      table.draftC2 = 0;
-      table.draftK2 = 0;
-      table.draftContract1 = '';
-      table.draftContract2 = '';
+    function ensureCompetenceDraft(table) {
+      const n = getSetsPerMatch();
+      if (!Array.isArray(table.draftSets) || table.draftSets.length !== n) {
+        table.draftSets = Array.from({ length: n }, emptySetDraft);
+      }
+      if (!Number.isInteger(table.draftSetIndex) || table.draftSetIndex < 0 || table.draftSetIndex >= n) {
+        table.draftSetIndex = 0;
+      }
     }
 
-    /** +1 / −1 sur un compteur « contrat » ou « classique » (7 points joués au maximum) */
-    function adjustCompetencePoint(tableId, field, delta) {
+    function resetCompetenceDraft(table) {
+      table.draftSets = null;
+      table.draftSetIndex = 0;
+      if (state.tournament && state.tournament.mode === 'competence') ensureCompetenceDraft(table);
+    }
+
+    function getPlayingTable(tableId) {
       const t = state.tournament;
-      if (!t) return;
+      if (!t) return null;
       const table = t.tables.find((tb) => tb.id === tableId);
-      if (!table || table.status !== 'playing') return;
-      const total = ['draftC1', 'draftK1', 'draftC2', 'draftK2'].reduce((acc, f) => acc + (Number(table[f]) || 0), 0);
-      const current = Number(table[field]) || 0;
-      if (delta > 0 && total >= (t.matchPoints || COMPETENCE_MATCH_POINTS)) {
-        showToast(`Les ${t.matchPoints || COMPETENCE_MATCH_POINTS} points du match sont déjà joués.`, 'info');
+      if (!table || table.status !== 'playing') return null;
+      ensureCompetenceDraft(table);
+      return table;
+    }
+
+    /** +1 / −1 sur « contrat » ou « classique » dans la manche affichée (field : c1, k1, c2, k2) */
+    function adjustCompetencePoint(tableId, field, delta) {
+      const table = getPlayingTable(tableId);
+      if (!table) return;
+      const idx = table.draftSetIndex;
+      const sd = table.draftSets[idx];
+      if (delta > 0 && isSetComplete(sd)) {
+        showToast(`La manche ${idx + 1} est terminée (un joueur a ${COMPETENCE_MATCH_POINTS} points).`, 'info');
         return;
       }
-      table[field] = Math.max(0, current + delta);
+      sd[field] = Math.max(0, (Number(sd[field]) || 0) + delta);
+
+      // Manche terminée : passage automatique à la manche suivante, contrats reportés
+      if (delta > 0 && isSetComplete(sd) && idx + 1 < table.draftSets.length) {
+        const next = table.draftSets[idx + 1];
+        if (!isSetComplete(next)) {
+          if (!next.contract1) next.contract1 = sd.contract1;
+          if (!next.contract2) next.contract2 = sd.contract2;
+          table.draftSetIndex = idx + 1;
+          showToast(`Manche ${idx + 1} terminée : place à la manche ${idx + 2} !`, 'success');
+        }
+      }
       saveState();
       render();
     }
 
     function setCompetenceContract(tableId, slot, value) {
-      const t = state.tournament;
-      if (!t) return;
-      const table = t.tables.find((tb) => tb.id === tableId);
+      const table = getPlayingTable(tableId);
       if (!table) return;
-      table[slot === 1 ? 'draftContract1' : 'draftContract2'] = value;
+      table.draftSets[table.draftSetIndex][slot === 1 ? 'contract1' : 'contract2'] = value;
       saveState();
+    }
+
+    function selectCompetenceSet(tableId, idx) {
+      const table = getPlayingTable(tableId);
+      if (!table || idx < 0 || idx >= table.draftSets.length) return;
+      table.draftSetIndex = idx;
+      saveState();
+      render();
     }
 
     /** Carte de saisie d'un match en cours (mode Compétence) */
     function renderCompetenceDraft(table, p1, p2) {
       const t = state.tournament;
-      const max = t.matchPoints || COMPETENCE_MATCH_POINTS;
-      const c1 = Number(table.draftC1) || 0;
-      const k1 = Number(table.draftK1) || 0;
-      const c2 = Number(table.draftC2) || 0;
-      const k2 = Number(table.draftK2) || 0;
-      const total = c1 + k1 + c2 + k2;
-      const full = total >= max;
+      ensureCompetenceDraft(table);
       const contracts = t.contracts || [];
+      const sets = table.draftSets;
+      const idx = table.draftSetIndex;
+      const sd = sets[idx];
+      const done = isSetComplete(sd);
+      const allDone = sets.every(isSetComplete);
+      const preview = done ? finalizeSet(sd) : null;
+
+      const tabs =
+        sets.length > 1
+          ? `<div class="grid grid-cols-${sets.length} gap-1.5">
+              ${sets
+                .map((x, i) => {
+                  const complete = isSetComplete(x);
+                  const f = complete ? finalizeSet(x) : null;
+                  return `
+                    <button type="button" onclick="selectCompetenceSet(${table.id}, ${i})"
+                      class="px-2 py-1.5 rounded-xl border-2 text-[11px] font-extrabold transition ${
+                        i === idx ? 'border-violet-600 bg-violet-50 text-violet-900' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      }">
+                      Manche ${i + 1}
+                      <span class="block tabular-nums ${complete ? 'text-emerald-700' : 'text-slate-400'}">
+                        ${complete ? `✓ ${f.c1 + f.k1}-${f.c2 + f.k2}` : `${x.c1 + x.k1}-${x.c2 + x.k2}`}
+                      </span>
+                    </button>`;
+                })
+                .join('')}
+            </div>`
+          : '';
 
       const counter = (field, value, icon, label, plusCls) => `
         <div class="flex items-center justify-between gap-2">
@@ -2479,44 +2662,60 @@
           <div class="flex items-center gap-1.5">
             <button type="button" onclick="adjustCompetencePoint(${table.id}, '${field}', -1)" class="w-9 h-10 rounded-xl bg-white border border-slate-300 font-black text-lg text-slate-700 active:scale-95" aria-label="Retirer un point ${label}">−</button>
             <span class="w-9 text-center text-xl font-black tabular-nums text-slate-900">${value}</span>
-            <button type="button" onclick="adjustCompetencePoint(${table.id}, '${field}', 1)" ${full ? 'disabled' : ''} class="w-9 h-10 rounded-xl border font-black text-lg active:scale-95 disabled:opacity-40 ${plusCls}" aria-label="Ajouter un point ${label}">+</button>
+            <button type="button" onclick="adjustCompetencePoint(${table.id}, '${field}', 1)" ${done ? 'disabled' : ''} class="w-9 h-10 rounded-xl border font-black text-lg active:scale-95 disabled:opacity-40 ${plusCls}" aria-label="Ajouter un point ${label}">+</button>
           </div>
         </div>
       `;
 
-      const block = (slot, p, c, k) => `
-        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <span class="text-[11px] font-black text-violet-800">#${p.number}</span>
-              <span class="text-sm font-black text-slate-900 truncate">${escapeHtml(p.name)}</span>
+      const block = (slot, p) => {
+        const c = sd[`c${slot}`];
+        const k = sd[`k${slot}`];
+        const contract = sd[`contract${slot}`];
+        const won = preview && preview.winner === slot;
+        const pts = preview ? preview[`pts${slot}`] : null;
+        return `
+          <div class="p-3 rounded-2xl border space-y-2 ${won ? 'bg-emerald-50/80 border-emerald-200' : 'bg-slate-50 border-slate-200'}">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <span class="text-[11px] font-black text-violet-800">#${p.number}</span>
+                <span class="text-sm font-black text-slate-900 truncate">${escapeHtml(p.name)}</span>
+                <span class="text-xs font-black tabular-nums text-slate-500 ml-1">${c + k}/${COMPETENCE_MATCH_POINTS}</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                ${levelBadge(computeCompetenceLevel(c, k), 'sm')}
+                ${pts !== null ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-black bg-slate-900 text-white">${won ? '🏆 ' : ''}+${pts} pt${pts > 1 ? 's' : ''}</span>` : ''}
+              </div>
             </div>
-            ${levelBadge(computeCompetenceLevel(c, k), 'sm')}
+            <select
+              onchange="setCompetenceContract(${table.id}, ${slot}, this.value)"
+              aria-label="Contrat de jeu de ${escapeHtml(p.name)}"
+              class="w-full px-2.5 py-2 rounded-xl bg-white border-2 border-violet-200 text-xs font-bold text-slate-900 focus:border-violet-600 focus:outline-none"
+            >
+              <option value="">🎯 Choisir le contrat de jeu…</option>
+              ${contracts
+                .map((ct) => `<option value="${escapeHtml(ct)}" ${contract === ct ? 'selected' : ''}>${escapeHtml(ct)}</option>`)
+                .join('')}
+            </select>
+            ${counter(`c${slot}`, c, '🎯', 'Point contrat', 'bg-violet-600 border-violet-600 text-white')}
+            ${counter(`k${slot}`, k, '🏓', 'Point classique', 'bg-blue-100 border-blue-200 text-[#0F3D6E]')}
           </div>
-          <select
-            onchange="setCompetenceContract(${table.id}, ${slot}, this.value)"
-            aria-label="Contrat de jeu de ${escapeHtml(p.name)}"
-            class="w-full px-2.5 py-2 rounded-xl bg-white border-2 border-violet-200 text-xs font-bold text-slate-900 focus:border-violet-600 focus:outline-none"
-          >
-            <option value="">🎯 Choisir le contrat de jeu…</option>
-            ${contracts
-              .map((ct) => {
-                const sel = (slot === 1 ? table.draftContract1 : table.draftContract2) === ct ? 'selected' : '';
-                return `<option value="${escapeHtml(ct)}" ${sel}>${escapeHtml(ct)}</option>`;
-              })
-              .join('')}
-          </select>
-          ${counter(`draftC${slot}`, c, '🎯', 'Point contrat', 'bg-violet-600 border-violet-600 text-white')}
-          ${counter(`draftK${slot}`, k, '🏓', 'Point classique', 'bg-blue-100 border-blue-200 text-[#0F3D6E]')}
-        </div>
-      `;
+        `;
+      };
 
       return `
         <div class="space-y-3">
-          ${block(1, p1, c1, k1)}
-          ${block(2, p2, c2, k2)}
-          <div class="text-center text-xs font-extrabold ${full ? 'text-emerald-700' : 'text-slate-500'}">
-            Points joués : <span class="tabular-nums">${total} / ${max}</span>${full ? ' · Match terminé, validez !' : ''}
+          ${tabs}
+          ${sets.length > 1 ? `<div class="text-[11px] font-extrabold uppercase tracking-wider text-violet-800 text-center">Manche ${idx + 1} / ${sets.length}</div>` : ''}
+          ${block(1, p1)}
+          ${block(2, p2)}
+          <div class="text-center text-xs font-extrabold ${allDone ? 'text-emerald-700' : 'text-slate-500'}">
+            ${
+              allDone
+                ? `Match terminé${sets.length > 1 ? ` (${sets.length} manches)` : ''} : validez !`
+                : done
+                ? `Manche ${idx + 1} terminée · choisissez la manche suivante`
+                : `Premier à ${COMPETENCE_MATCH_POINTS} points (contrat + classiques)`
+            }
           </div>
         </div>
       `;
@@ -2605,28 +2804,27 @@
 
       // Mode Compétence
       if (t.mode === 'competence') {
-        const c1 = Number(table.draftC1) || 0;
-        const k1 = Number(table.draftK1) || 0;
-        const c2 = Number(table.draftC2) || 0;
-        const k2 = Number(table.draftK2) || 0;
-        if (c1 + k1 + c2 + k2 === 0) {
-          showToast('Saisissez les points marqués (contrat ou classique) avant de valider.', 'warning');
+        ensureCompetenceDraft(table);
+        const drafts = table.draftSets;
+        const unfinished = drafts.findIndex((sd) => !isSetComplete(sd));
+        if (unfinished !== -1) {
+          table.draftSetIndex = unfinished;
+          saveState();
+          render();
+          showToast(`La manche ${unfinished + 1} n'est pas terminée : un joueur doit atteindre ${COMPETENCE_MATCH_POINTS} points.`, 'warning');
           return;
         }
-        if ((t.contracts || []).length > 0 && (!table.draftContract1 || !table.draftContract2)) {
-          showToast('Choisissez le contrat de jeu de chaque joueur avant de valider.', 'warning');
-          return;
+        if ((t.contracts || []).length > 0) {
+          const noContract = drafts.findIndex((sd) => !sd.contract1 || !sd.contract2);
+          if (noContract !== -1) {
+            table.draftSetIndex = noContract;
+            saveState();
+            render();
+            showToast(`Choisissez le contrat de jeu de chaque joueur (manche ${noContract + 1}).`, 'warning');
+            return;
+          }
         }
-        match.c1 = c1;
-        match.k1 = k1;
-        match.c2 = c2;
-        match.k2 = k2;
-        match.contract1 = table.draftContract1 || '';
-        match.contract2 = table.draftContract2 || '';
-        match.score1 = c1 + k1;
-        match.score2 = c2 + k2;
-        match.level1 = computeCompetenceLevel(c1, k1);
-        match.level2 = computeCompetenceLevel(c2, k2);
+        applySetsToMatch(match, drafts.map(finalizeSet));
         match.status = 'completed';
         match.completedAt = Date.now();
         t.completionCounter = (t.completionCounter || 0) + 1;
@@ -2639,10 +2837,8 @@
         reoptimizeWaitingTables();
         saveState();
         render();
-        showToast(
-          `Table ${tableId} : ${p1.name} → ${COMPETENCE_LEVELS[match.level1].short} · ${p2.name} → ${COMPETENCE_LEVELS[match.level2].short}`,
-          'success'
-        );
+        const setsTxt = match.sets.length > 1 ? ` (${match.score1}-${match.score2} en manches)` : '';
+        showToast(`Table ${tableId} : ${p1.name} +${match.pts1} pts · ${p2.name} +${match.pts2} pts${setsTxt}`, 'success');
         return;
       }
 
@@ -2699,34 +2895,36 @@
       const t = state.tournament;
       const match = getMatchById(matchId);
       if (!t || !match || match.status !== 'completed') return;
-      const val = (id) => parseInt((document.getElementById(id) || {}).value, 10);
-      const c1 = val('edit-c-1');
-      const k1 = val('edit-k-1');
-      const c2 = val('edit-c-2');
-      const k2 = val('edit-k-2');
-      if ([c1, k1, c2, k2].some((v) => Number.isNaN(v) || v < 0)) {
-        showToast('Les points doivent être des nombres entiers positifs ou nuls.', 'error');
-        return;
+      const nSets = getMatchSets(match).length || getSetsPerMatch();
+      const read = (id) => parseInt((document.getElementById(id) || {}).value, 10);
+      const drafts = [];
+      for (let i = 0; i < nSets; i++) {
+        const sd = {
+          c1: read(`edit-${i}-c-1`),
+          k1: read(`edit-${i}-k-1`),
+          c2: read(`edit-${i}-c-2`),
+          k2: read(`edit-${i}-k-2`),
+          contract1: (document.getElementById(`edit-${i}-contract-1`) || {}).value || '',
+          contract2: (document.getElementById(`edit-${i}-contract-2`) || {}).value || '',
+        };
+        if ([sd.c1, sd.k1, sd.c2, sd.k2].some((v) => Number.isNaN(v) || v < 0)) {
+          showToast('Les points doivent être des nombres entiers positifs ou nuls.', 'error');
+          return;
+        }
+        const t1 = sd.c1 + sd.k1;
+        const t2 = sd.c2 + sd.k2;
+        const max = COMPETENCE_MATCH_POINTS;
+        if (!((t1 === max && t2 < max) || (t2 === max && t1 < max))) {
+          showToast(`Manche ${i + 1} : un seul joueur doit avoir ${max} points (l'autre moins de ${max}).`, 'warning');
+          return;
+        }
+        drafts.push(sd);
       }
-      const max = t.matchPoints || COMPETENCE_MATCH_POINTS;
-      if (c1 + k1 + c2 + k2 > max) {
-        showToast(`Un match se joue en ${max} points au total.`, 'warning');
-        return;
-      }
-      match.c1 = c1;
-      match.k1 = k1;
-      match.c2 = c2;
-      match.k2 = k2;
-      match.contract1 = (document.getElementById('edit-contract-1') || {}).value || '';
-      match.contract2 = (document.getElementById('edit-contract-2') || {}).value || '';
-      match.score1 = c1 + k1;
-      match.score2 = c2 + k2;
-      match.level1 = computeCompetenceLevel(c1, k1);
-      match.level2 = computeCompetenceLevel(c2, k2);
+      applySetsToMatch(match, drafts.map(finalizeSet));
       saveState();
       closeModal();
       render();
-      showToast('Match corrigé et niveaux recalculés.', 'success');
+      showToast('Match corrigé : niveaux et points recalculés.', 'success');
     }
 
     /** Met à jour un score déjà enregistré (depuis la Grille, le Classement ou l'Historique) */
@@ -2815,6 +3013,10 @@
           classicPts: 0,
           levels: [],
           bestLevel: null,
+          totalPts: 0,
+          setsWon: 0,
+          setsLost: 0,
+          entries: [],
           history: [],
         };
       });
@@ -2829,16 +3031,21 @@
         s2.played++;
 
         if (t.mode === 'competence') {
-          const l1 = Number.isInteger(m.level1) ? m.level1 : computeCompetenceLevel(m.c1, m.k1);
-          const l2 = Number.isInteger(m.level2) ? m.level2 : computeCompetenceLevel(m.c2, m.k2);
-          s1.contractPts += Number(m.c1) || 0;
-          s1.classicPts += Number(m.k1) || 0;
-          s2.contractPts += Number(m.c2) || 0;
-          s2.classicPts += Number(m.k2) || 0;
-          s1.levels.push(l1);
-          s2.levels.push(l2);
-          s1.history.push({ matchId: m.id, opponentId: m.p2, c: m.c1, k: m.k1, oc: m.c2, ok: m.k2, contract: m.contract1, level: l1, completedAt: m.completedAt });
-          s2.history.push({ matchId: m.id, opponentId: m.p1, c: m.c2, k: m.k2, oc: m.c1, ok: m.k1, contract: m.contract2, level: l2, completedAt: m.completedAt });
+          getMatchSets(m).forEach((x, i) => {
+            const sides = [
+              [s1, m.p2, x.c1, x.k1, x.c2, x.k2, x.contract1, x.level1, x.winner === 1, x.pts1],
+              [s2, m.p1, x.c2, x.k2, x.c1, x.k1, x.contract2, x.level2, x.winner === 2, x.pts2],
+            ];
+            sides.forEach(([row, opp, c, k, oc, ok, contract, level, won, pts]) => {
+              row.contractPts += c;
+              row.classicPts += k;
+              row.totalPts += pts;
+              if (won) row.setsWon++;
+              else row.setsLost++;
+              row.levels.push(level);
+              row.entries.push({ matchId: m.id, opponentId: opp, set: i + 1, nSets: getMatchSets(m).length, c, k, oc, ok, contract, level, won, pts, order: m.completionOrder || 0 });
+            });
+          });
         } else if (t.mode === 'partnership') {
           const val = typeof m.commonScore === 'number' ? m.commonScore : Number(m.score1) || 0;
           s1.totalCoop += val;
@@ -2898,11 +3105,9 @@
 
       if (t.mode === 'competence') {
         list.sort((a, b) => {
-          const la = a.bestLevel === null ? -1 : a.bestLevel;
-          const lb = b.bestLevel === null ? -1 : b.bestLevel;
-          if (lb !== la) return lb - la;
+          if (b.totalPts !== a.totalPts) return b.totalPts - a.totalPts;
+          if (b.setsWon !== a.setsWon) return b.setsWon - a.setsWon;
           if (b.contractPts !== a.contractPts) return b.contractPts - a.contractPts;
-          if (a.classicPts !== b.classicPts) return a.classicPts - b.classicPts;
           return a.player.number - b.player.number;
         });
       } else if (t.mode === 'partnership') {
@@ -2977,7 +3182,7 @@
 
       if (t.mode === 'competence') {
         const lvName = (lv) => (lv === null || lv === undefined ? '' : COMPETENCE_LEVELS[lv].label);
-        lines.push([...poolHead, esc('Rang'), esc('Numéro'), esc('Élève'), esc('Bilan (meilleur niveau)'), esc('Matchs joués'), esc('Points contrat'), esc('Points classiques'), esc('Niveaux par match')].join(sep));
+        lines.push([...poolHead, esc('Rang'), esc('Numéro'), esc('Élève'), esc('Points'), esc('Matchs joués'), esc('Manches gagnées'), esc('Manches perdues'), esc('Points contrat'), esc('Points classiques'), esc('Compétences (contrat : niveau)')].join(sep));
         rankedRows.forEach(({ row, rank }) => {
           lines.push(
             [
@@ -2985,24 +3190,28 @@
               rank,
               row.player.number,
               esc(row.player.name),
-              esc(lvName(row.bestLevel)),
+              row.totalPts,
               row.played,
+              row.setsWon,
+              row.setsLost,
               row.contractPts,
               row.classicPts,
-              esc(row.levels.map((lv) => COMPETENCE_LEVELS[lv].short).join(' / ')),
+              esc(row.entries.map((e) => `${e.contract || 'sans contrat'} : ${COMPETENCE_LEVELS[e.level].short}`).join(' | ')),
             ].join(sep)
           );
         });
         lines.push('');
-        lines.push([esc('Historique des matchs (compétence)')].join(sep));
-        lines.push([esc('Heure'), esc('Table'), ...poolHead, esc('Joueur 1'), esc('Contrat J1'), esc('Pts contrat J1'), esc('Pts classiques J1'), esc('Niveau J1'), esc('Joueur 2'), esc('Contrat J2'), esc('Pts contrat J2'), esc('Pts classiques J2'), esc('Niveau J2')].join(sep));
+        lines.push([esc('Historique des manches (compétence)')].join(sep));
+        lines.push([esc('Heure'), esc('Table'), ...poolHead, esc('Manche'), esc('Joueur 1'), esc('Contrat J1'), esc('Pts contrat J1'), esc('Pts classiques J1'), esc('Niveau J1'), esc('Points J1'), esc('Joueur 2'), esc('Contrat J2'), esc('Pts contrat J2'), esc('Pts classiques J2'), esc('Niveau J2'), esc('Points J2'), esc('Vainqueur')].join(sep));
         t.matches
           .filter((m) => m.status === 'completed')
           .sort((a, b) => (a.completionOrder || 0) - (b.completionOrder || 0))
           .forEach((m) => {
             const p1 = getPlayer(m.p1);
             const p2 = getPlayer(m.p2);
-            lines.push([esc(formatTime(m.completedAt)), m.tableId || '', ...poolCell(m.pool), esc(`#${p1.number} ${p1.name}`), esc(m.contract1 || ''), m.c1 ?? 0, m.k1 ?? 0, esc(lvName(m.level1)), esc(`#${p2.number} ${p2.name}`), esc(m.contract2 || ''), m.c2 ?? 0, m.k2 ?? 0, esc(lvName(m.level2))].join(sep));
+            getMatchSets(m).forEach((x, i) => {
+              lines.push([esc(formatTime(m.completedAt)), m.tableId || '', ...poolCell(m.pool), i + 1, esc(`#${p1.number} ${p1.name}`), esc(x.contract1), x.c1, x.k1, esc(lvName(x.level1)), x.pts1, esc(`#${p2.number} ${p2.name}`), esc(x.contract2), x.c2, x.k2, esc(lvName(x.level2)), x.pts2, esc(x.winner === 1 ? p1.name : p2.name)].join(sep));
+            });
           });
       } else if (t.mode === 'partnership') {
         const unit = getScoreUnit();
@@ -3210,7 +3419,7 @@
                   } text-[10px] font-black">${competence ? '✓' : ''}</span>
                 </div>
                 <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Chaque joueur a un <strong>contrat de jeu</strong>. Points « contrat » ou « classiques » → <strong>niveau de maîtrise</strong> sur un match en 7 points. 1 à 6 poules de 3 à 6.
+                  Chaque joueur a un <strong>contrat de jeu</strong>. Points « contrat » ou « classiques » → <strong>niveau de maîtrise</strong> à chaque manche (premier à 7). 1 à 3 manches, 1 à 6 poules de 3 à 6.
                 </p>
               </button>
             </div>
@@ -4406,8 +4615,10 @@
       const section = competence ? renderCompetenceRankingSection : renderRankingSection;
       const legend = competence
         ? `<div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2">
-            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Niveaux de maîtrise · match en ${state.tournament.matchPoints || COMPETENCE_MATCH_POINTS} points · bilan = meilleur niveau atteint</div>
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Niveaux de maîtrise · manche en ${COMPETENCE_MATCH_POINTS} points · ${getSetsPerMatch()} manche${getSetsPerMatch() > 1 ? 's' : ''} par match</div>
             ${renderLevelLegend()}
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 pt-1">Points de classement par manche</div>
+            ${renderPointsScale()}
           </div>`
         : '';
       if (!isPoolTournament()) return legend + section(all, null);
@@ -4422,16 +4633,105 @@
       `;
     }
 
-    /** Classement d'une poule en mode Compétence (par niveau de maîtrise) */
+    /** Bilan de compétences d'un élève : par contrat, puis détail de chaque match et de chaque manche */
+    function renderCompetenceStudentDetail(row) {
+      if (row.entries.length === 0) {
+        return `<p class="text-xs text-slate-500 italic">Aucun match terminé pour le moment.</p>`;
+      }
+      // 1) Regroupement par contrat
+      const byContract = new Map();
+      row.entries.forEach((e) => {
+        const key = e.contract || 'Sans contrat';
+        if (!byContract.has(key)) byContract.set(key, []);
+        byContract.get(key).push(e);
+      });
+      const contractRows = Array.from(byContract.entries())
+        .map(([contract, list]) => {
+          const best = Math.max(...list.map((e) => e.level));
+          return `
+            <tr>
+              <td class="py-2 pr-3 text-xs font-extrabold text-violet-900">🎯 ${escapeHtml(contract)}</td>
+              <td class="py-2 px-3 text-center text-xs font-bold text-slate-600 tabular-nums">${list.length}</td>
+              <td class="py-2 px-3"><div class="flex flex-wrap gap-1">${list.map((e) => levelBadge(e.level, 'sm')).join('')}</div></td>
+              <td class="py-2 pl-3 text-center">${levelBadge(best, 'sm')}</td>
+            </tr>`;
+        })
+        .join('');
+
+      // 2) Détail match par match
+      const byMatch = new Map();
+      row.entries
+        .slice()
+        .sort((a, b) => a.order - b.order || a.set - b.set)
+        .forEach((e) => {
+          if (!byMatch.has(e.matchId)) byMatch.set(e.matchId, []);
+          byMatch.get(e.matchId).push(e);
+        });
+      const matchCards = Array.from(byMatch.entries())
+        .map(([matchId, list]) => {
+          const opp = getPlayer(list[0].opponentId);
+          const total = list.reduce((a, e) => a + e.pts, 0);
+          return `
+            <button type="button" onclick="event.stopPropagation(); openEditScoreModal('${matchId}')"
+              class="w-full text-left p-3 rounded-2xl bg-white border border-slate-200 hover:border-violet-600 shadow-xs transition space-y-1.5"
+              title="Cliquer pour corriger ce match">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-black text-slate-900">vs #${opp.number} ${escapeHtml(opp.name)}</span>
+                <span class="px-2 py-0.5 rounded-lg text-[10px] font-black bg-slate-900 text-white">+${total} pts</span>
+              </div>
+              ${list
+                .map(
+                  (e) => `
+                  <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                    ${list.length > 1 ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-black">M${e.set}</span>` : ''}
+                    ${levelBadge(e.level, 'sm')}
+                    <span class="text-violet-800">🎯 ${escapeHtml(e.contract || 'sans contrat')}</span>
+                    <span class="tabular-nums">${e.c + e.k}-${e.oc + e.ok} ${e.won ? '✓' : ''}</span>
+                    <span class="text-slate-500">(${e.c} contrat · ${e.k} classique${e.k > 1 ? 's' : ''})</span>
+                    <span class="font-black text-slate-900">+${e.pts}</span>
+                  </div>`
+                )
+                .join('')}
+            </button>`;
+        })
+        .join('');
+
+      return `
+        <div class="space-y-4">
+          <div>
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">Compétence selon le contrat joué</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left">
+                <thead>
+                  <tr class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    <th class="py-1 pr-3">Contrat</th>
+                    <th class="py-1 px-3 text-center">Manches</th>
+                    <th class="py-1 px-3">Niveau à chaque manche</th>
+                    <th class="py-1 pl-3 text-center">Meilleur</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">${contractRows}</tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">Détail des matchs (touchez pour corriger)</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${matchCards}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    /** Classement d'une poule en mode Compétence (points selon le barème victoire / défaite × zone) */
     function renderCompetenceRankingSection(standings, poolIdx) {
-      const t = state.tournament;
+      const medals = ['🥇', '🥈', '🥉'];
       return `
         <section class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden print-break-avoid">
           <div class="px-5 py-4 border-b border-slate-200">
             <h2 class="text-base sm:text-lg font-black text-slate-900">
-              ${poolIdx !== null ? `<span class="text-amber-700">${poolLabel(poolIdx)}</span> — ` : ''}Bilan des compétences
+              ${poolIdx !== null ? `<span class="text-amber-700">${poolLabel(poolIdx)}</span> — ` : ''}Classement &amp; bilan des compétences
             </h2>
-            <p class="text-xs text-slate-500">Touchez une ligne pour voir le contrat et le niveau de chaque match.</p>
+            <p class="text-xs text-slate-500">Touchez un élève pour voir sa compétence selon chaque contrat joué, manche par manche.</p>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
@@ -4439,20 +4739,21 @@
                 <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                   <th class="py-3 px-4 w-14 text-center">Rang</th>
                   <th class="py-3 px-4">Élève</th>
-                  <th class="py-3 px-4 text-center">Bilan</th>
+                  <th class="py-3 px-4 text-center">Pts</th>
                   <th class="py-3 px-4 text-center">Matchs</th>
+                  <th class="py-3 px-4 text-center">Manches G-P</th>
                   <th class="py-3 px-4 text-center">🎯 Contrat</th>
-                  <th class="py-3 px-4 text-center">🏓 Classiques</th>
-                  <th class="py-3 px-4 hidden sm:table-cell">Niveau à chaque match</th>
+                  <th class="py-3 px-4 hidden sm:table-cell">Compétence à chaque manche</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 text-sm">
                 ${standings
                   .map((row, idx) => {
                     const isExpanded = state.ui.expandedPlayerId === row.player.id;
+                    const rank = idx < 3 && row.played > 0 ? medals[idx] : `${idx + 1}`;
                     return `
                       <tr onclick="toggleExpandPlayer(${row.player.id})" class="cursor-pointer hover:bg-slate-50 transition ${isExpanded ? 'bg-blue-50/40' : ''}">
-                        <td class="py-3.5 px-4 text-center font-black text-slate-500">${idx + 1}</td>
+                        <td class="py-3.5 px-4 text-center font-black ${idx < 3 && row.played > 0 ? 'text-lg' : 'text-slate-500'}">${rank}</td>
                         <td class="py-3.5 px-4">
                           <div class="flex items-center gap-2">
                             <span class="px-2 py-0.5 rounded-lg text-[11px] font-black bg-slate-100 text-slate-600">#${row.player.number}</span>
@@ -4460,46 +4761,26 @@
                             <span class="text-[10px] text-slate-400 no-print">${isExpanded ? '▲' : '▼'}</span>
                           </div>
                         </td>
-                        <td class="py-3.5 px-4 text-center">${levelBadge(row.bestLevel)}</td>
+                        <td class="py-3.5 px-4 text-center font-black text-base text-[#0F3D6E] tabular-nums">${row.totalPts}</td>
                         <td class="py-3.5 px-4 text-center font-bold text-slate-600 tabular-nums">${row.played} / ${getPlayerMaxMatches(row.player)}</td>
+                        <td class="py-3.5 px-4 text-center font-bold tabular-nums"><span class="text-emerald-600">${row.setsWon}</span>-<span class="text-rose-600">${row.setsLost}</span></td>
                         <td class="py-3.5 px-4 text-center font-black text-violet-800 tabular-nums">${row.contractPts}</td>
-                        <td class="py-3.5 px-4 text-center font-bold text-slate-600 tabular-nums">${row.classicPts}</td>
                         <td class="py-3.5 px-4 hidden sm:table-cell">
-                          <div class="flex flex-wrap gap-1">${row.levels.map((lv) => levelBadge(lv, 'sm')).join('') || '<span class="text-xs text-slate-400">—</span>'}</div>
+                          <div class="flex flex-wrap gap-1">${
+                            row.entries
+                              .map((e) => `<span title="${escapeHtml(e.contract || 'sans contrat')}">${levelBadge(e.level, 'sm')}</span>`)
+                              .join('') || '<span class="text-xs text-slate-400">—</span>'
+                          }</div>
                         </td>
                       </tr>
                       ${
                         isExpanded
-                          ? `
-                        <tr class="bg-slate-50/90">
-                          <td colspan="7" class="px-5 py-4">
-                            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2.5">
-                              Matchs de #${row.player.number} ${escapeHtml(row.player.name)}
-                            </div>
-                            ${
-                              row.history.length === 0
-                                ? `<p class="text-xs text-slate-500 italic">Aucun match terminé pour le moment.</p>`
-                                : `<div class="flex flex-wrap gap-2">
-                                    ${row.history
-                                      .map((h) => {
-                                        const opp = getPlayer(h.opponentId);
-                                        return `
-                                          <button type="button" onclick="event.stopPropagation(); openEditScoreModal('${h.matchId}')"
-                                            class="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-violet-600 text-xs font-bold text-slate-800 shadow-xs transition text-left"
-                                            title="Cliquer pour corriger ce match">
-                                            ${levelBadge(h.level, 'sm')}
-                                            <span>vs #${opp.number} ${escapeHtml(opp.name)}</span>
-                                            <span class="text-violet-800">🎯 ${escapeHtml(h.contract || 'sans contrat')}</span>
-                                            <span class="font-black tabular-nums">${h.c ?? 0} contrat + ${h.k ?? 0} classique${(h.k ?? 0) > 1 ? 's' : ''}</span>
-                                          </button>
-                                        `;
-                                      })
-                                      .join('')}
-                                  </div>`
-                            }
-                          </td>
-                        </tr>
-                      `
+                          ? `<tr class="bg-slate-50/90"><td colspan="7" class="px-5 py-4">
+                              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2.5">
+                                Bilan de #${row.player.number} ${escapeHtml(row.player.name)} · ${row.totalPts} pts
+                              </div>
+                              ${renderCompetenceStudentDetail(row)}
+                            </td></tr>`
                           : ''
                       }
                     `;
@@ -4780,18 +5061,24 @@
                         }
 
                         if (state.tournament.mode === 'competence') {
-                          const mine = m.p1 === rowP.id;
-                          const c = mine ? m.c1 : m.c2;
-                          const k = mine ? m.k1 : m.k2;
-                          const lv = mine ? m.level1 : m.level2;
+                          const mine = m.p1 === rowP.id ? 1 : 2;
+                          const sets = getMatchSets(m);
+                          const won = sets.filter((x) => x.winner === mine).length;
+                          const pts = sets.reduce((a, x) => a + (mine === 1 ? x.pts1 : x.pts2), 0);
                           return `
                             <td class="p-1 text-center">
-                              <button
-                                type="button"
-                                onclick="openEditScoreModal('${m.id}')"
-                                class="w-full py-1 px-1 rounded-lg border font-extrabold tabular-nums text-[10px] transition lvl-${lv}"
-                                title="${COMPETENCE_LEVELS[lv].label} — ${c ?? 0} pt(s) contrat, ${k ?? 0} pt(s) classique(s)"
-                              >🎯${c ?? 0}·${k ?? 0}</button>
+                              <button type="button" onclick="openEditScoreModal('${m.id}')"
+                                class="w-full py-1 px-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 transition"
+                                title="Manches gagnées ${won}/${sets.length} · ${pts} pts">
+                                <span class="block font-extrabold tabular-nums text-[10px] text-slate-900">${won}-${sets.length - won} · +${pts}</span>
+                                <span class="flex justify-center gap-0.5 mt-0.5">${sets
+                                  .map((x) => {
+                                    const lv = mine === 1 ? x.level1 : x.level2;
+                                    const ct = mine === 1 ? x.contract1 : x.contract2;
+                                    return `<span class="inline-block w-2.5 h-2.5 rounded-full border lvl-${lv}" title="${COMPETENCE_LEVELS[lv].short} · ${escapeHtml(ct || 'sans contrat')}"></span>`;
+                                  })
+                                  .join('')}</span>
+                              </button>
                             </td>
                           `;
                         }
@@ -4914,7 +5201,11 @@
                               <div class="flex items-center gap-2 shrink-0">
                                 ${
                                   t.mode === 'competence'
-                                    ? `<span class="flex items-center gap-1">${levelBadge(m.level1, 'sm')}<span class="text-[11px] font-black tabular-nums text-slate-700">${m.c1 ?? 0}+${m.k1 ?? 0} – ${m.c2 ?? 0}+${m.k2 ?? 0}</span>${levelBadge(m.level2, 'sm')}</span>`
+                                    ? `<span class="flex flex-col items-end gap-0.5">${getMatchSets(m)
+                                        .map(
+                                          (x, i) => `<span class="flex items-center gap-1">${getMatchSets(m).length > 1 ? `<span class="text-[10px] font-black text-slate-400">M${i + 1}</span>` : ''}${levelBadge(x.level1, 'sm')}<span class="text-[11px] font-black tabular-nums text-slate-700">${x.c1 + x.k1}-${x.c2 + x.k2}</span>${levelBadge(x.level2, 'sm')}</span>`
+                                        )
+                                        .join('')}<span class="text-[10px] font-black text-slate-500">+${m.pts1 ?? 0} / +${m.pts2 ?? 0} pts</span></span>`
                                     : `<span class="px-2.5 py-1 rounded-xl text-xs font-black tabular-nums ${
                                   partnership
                                     ? 'bg-emerald-100 text-teal-900'
@@ -5023,38 +5314,50 @@
 
       if (state.tournament && state.tournament.mode === 'competence') {
         const contracts = state.tournament.contracts || [];
-        const playerFields = (slot, p, contract, c, k) => {
+        const sets = getMatchSets(match).length ? getMatchSets(match) : Array.from({ length: getSetsPerMatch() }, () => finalizeSet(emptySetDraft()));
+        const playerFields = (i, slot, p, x) => {
+          const contract = x[`contract${slot}`];
           const options = contracts.includes(contract) || !contract ? contracts : [contract, ...contracts];
           return `
             <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-              <div class="text-sm font-black text-slate-900">#${p.number} ${escapeHtml(p.name)}</div>
-              <select id="edit-contract-${slot}" class="w-full px-2.5 py-2 rounded-xl bg-white border-2 border-violet-200 text-xs font-bold text-slate-900 focus:border-violet-600 focus:outline-none">
+              <div class="text-xs font-black text-slate-900">#${p.number} ${escapeHtml(p.name)}</div>
+              <select id="edit-${i}-contract-${slot}" class="w-full px-2.5 py-2 rounded-xl bg-white border-2 border-violet-200 text-xs font-bold text-slate-900 focus:border-violet-600 focus:outline-none">
                 <option value="">Sans contrat</option>
                 ${options.map((ct) => `<option value="${escapeHtml(ct)}" ${ct === contract ? 'selected' : ''}>${escapeHtml(ct)}</option>`).join('')}
               </select>
               <div class="grid grid-cols-2 gap-2">
-                <label class="text-[11px] font-extrabold text-violet-800">🎯 Points contrat
-                  <input id="edit-c-${slot}" type="number" inputmode="numeric" min="0" max="7" value="${c ?? 0}" class="w-full mt-1 text-center text-xl font-black bg-white border-2 border-slate-300 rounded-xl py-1.5 focus:outline-none tabular-nums" />
+                <label class="text-[11px] font-extrabold text-violet-800">🎯 Contrat
+                  <input id="edit-${i}-c-${slot}" type="number" inputmode="numeric" min="0" max="7" value="${x[`c${slot}`] ?? 0}" class="w-full mt-1 text-center text-lg font-black bg-white border-2 border-slate-300 rounded-xl py-1 focus:outline-none tabular-nums" />
                 </label>
-                <label class="text-[11px] font-extrabold text-slate-600">🏓 Points classiques
-                  <input id="edit-k-${slot}" type="number" inputmode="numeric" min="0" max="7" value="${k ?? 0}" class="w-full mt-1 text-center text-xl font-black bg-white border-2 border-slate-300 rounded-xl py-1.5 focus:outline-none tabular-nums" />
+                <label class="text-[11px] font-extrabold text-slate-600">🏓 Classiques
+                  <input id="edit-${i}-k-${slot}" type="number" inputmode="numeric" min="0" max="7" value="${x[`k${slot}`] ?? 0}" class="w-full mt-1 text-center text-lg font-black bg-white border-2 border-slate-300 rounded-xl py-1 focus:outline-none tabular-nums" />
                 </label>
               </div>
             </div>
           `;
         };
         openModal(`
-          <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden max-h-[92vh] flex flex-col">
+          <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col">
             <div class="bg-violet-600 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div>
                 <h2 class="text-lg font-extrabold">Corriger le match</h2>
-                <p class="text-xs text-white/85">Les niveaux de maîtrise seront recalculés</p>
+                <p class="text-xs text-white/85">Chaque manche : premier à ${COMPETENCE_MATCH_POINTS} points. Niveaux et points recalculés.</p>
               </div>
               <button type="button" onclick="closeModal()" class="p-2 rounded-xl hover:bg-white/10 transition" aria-label="Fermer">✕</button>
             </div>
-            <form id="edit-score-form" class="p-6 space-y-4 overflow-y-auto">
-              ${playerFields(1, p1, match.contract1, match.c1, match.k1)}
-              ${playerFields(2, p2, match.contract2, match.c2, match.k2)}
+            <form id="edit-score-form" class="p-5 space-y-4 overflow-y-auto">
+              ${sets
+                .map(
+                  (x, i) => `
+                  <div class="space-y-2">
+                    ${sets.length > 1 ? `<div class="text-xs font-extrabold uppercase tracking-wider text-violet-800">Manche ${i + 1}</div>` : ''}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      ${playerFields(i, 1, p1, x)}
+                      ${playerFields(i, 2, p2, x)}
+                    </div>
+                  </div>`
+                )
+                .join('')}
               <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
                 <button type="button" onclick="closeModal()" class="px-5 py-3 rounded-xl font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Annuler</button>
                 <button type="submit" class="px-5 py-3 rounded-xl font-bold text-white bg-violet-600 shadow-sm transition">Enregistrer</button>
