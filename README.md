@@ -4,7 +4,15 @@ Gestionnaire de tournoi équitable pour les cours d'EPS, utilisable sur tablette
 
 ## ⬇ Télécharger l'application
 
-**[Télécharger `index.html`](https://github.com/supereps-ai/tennis-de-table-eps/raw/main/index.html)**, puis ouvrez le fichier dans un navigateur.
+**[📦 Télécharger Tennis-de-table-EPS.zip](https://github.com/supereps-ai/tennis-de-table-eps/raw/main/Tennis-de-table-EPS.zip)**
+
+1. Ouvrez le fichier .zip téléchargé (double-clic, ou « Extraire » sur tablette ou téléphone).
+2. Ouvrez **Tennis-de-table-EPS.html** dans votre navigateur (Chrome, Safari, Edge, Firefox).
+3. L'application fonctionne ensuite **sans connexion Internet**.
+
+## 🌐 Utiliser l'application en ligne
+
+👉 **https://supereps-ai.github.io/tennis-de-table-eps/** (une fois GitHub Pages activé dans Settings → Pages)
 
 ## Fonctionnalités
 
