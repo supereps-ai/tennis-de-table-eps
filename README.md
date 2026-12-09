@@ -14,7 +14,21 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
 
 ## Fonctionnalités
 
-- **Deux modes** : Confrontation (victoire, nul ou défaite) et Partenariat (score commun cumulé).
+- **Trois modes** : Confrontation (victoire, nul ou défaite), Partenariat (score commun cumulé) et **Compétence** :
+  - de 1 à 6 poules de 3 à 6 élèves, avec une table par poule ;
+  - avant chaque match, chaque joueur choisit son **contrat de jeu** dans une liste préparée par le professeur ;
+  - chaque point marqué est noté **« contrat »** ou **« classique »** (match en 7 points) ;
+  - niveau de maîtrise obtenu à chaque match :
+
+    | Niveau | Condition |
+    |---|---|
+    | 🟩 Très bonne maîtrise (vert foncé) | 6 ou 7 points contrat |
+    | 🟢 Maîtrise satisfaisante (vert clair) | 4 ou 5 points contrat |
+    | 🟨 Maîtrise fragile (jaune) | 2 ou 3 points contrat |
+    | 🟥 Maîtrise insuffisante (rouge) | 4 à 7 points classiques |
+    | ⬜ Neutre (blanc) | tous les autres cas |
+
+  - en cas de conflit entre deux niveaux, le plus haut est gardé ; le bilan de l'élève correspond à son meilleur niveau atteint.
 - **Organisation** : tous contre tous, ou **matchs par poules** (de 2 à 8 poules) :
   - répartition aléatoire, en poules de niveau (homogènes) ou en poules hétérogènes (serpentin) ;
   - aperçu modifiable : touchez un élève pour le changer de poule ;
