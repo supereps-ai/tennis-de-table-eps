@@ -1,18 +1,16 @@
 # 🏓 Tennis de table EPS
 
-Gestionnaire de tournoi équitable pour les cours d'EPS, utilisable sur tablette, smartphone ou ordinateur, et 100 % hors ligne.
+Gestionnaire de tournoi équitable pour les cours d'EPS, à installer comme une application sur tablette, smartphone ou ordinateur, et 100 % hors ligne.
 
-## ⬇ Télécharger l'application
+## 📲 Installer l'application
 
-**[📦 Télécharger Tennis-de-table-EPS.zip](https://github.com/supereps-ai/tennis-de-table-eps/raw/main/Tennis-de-table-EPS.zip)**
+👉 **https://supereps-ai.github.io/tennis-de-table-eps/**
 
-1. Ouvrez le fichier .zip téléchargé (double-clic, ou « Extraire » sur tablette ou téléphone).
-2. Ouvrez **Tennis-de-table-EPS.html** dans votre navigateur (Chrome, Safari, Edge, Firefox).
-3. L'application fonctionne ensuite **sans connexion Internet**.
+- **Tablette ou téléphone Android (Chrome)** : ouvrez le lien, puis touchez **« 📲 Installer l'application »** en haut de l'écran, ou passez par le menu ⋮ → *Installer l'application*.
+- **iPad ou iPhone (Safari)** : ouvrez le lien, touchez **Partager**, puis **« Sur l'écran d'accueil »**.
+- **Ordinateur (Chrome ou Edge)** : cliquez sur l'icône d'installation dans la barre d'adresse.
 
-## 🌐 Utiliser l'application en ligne
-
-👉 **https://supereps-ai.github.io/tennis-de-table-eps/** (une fois GitHub Pages activé dans Settings → Pages)
+Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l'application fonctionne **sans connexion** (pratique au gymnase). Les mises à jour arrivent toutes seules dès que l'appareil est connecté.
 
 ## Fonctionnalités
 
