@@ -5028,7 +5028,12 @@
         counts: levelCounts(entries),
         matches: new Set(entries.map((e) => e.matchId)).size,
       }));
-      rows.sort((a, b) => b.best - a.best || b.counts[4] - a.counts[4] || b.counts[3] - a.counts[3] || b.counts[2] - a.counts[2] || a.player.number - b.player.number);
+      // Page d'un contrat : élèves par ordre alphabétique
+      rows.sort(
+        (a, b) =>
+          a.player.name.localeCompare(b.player.name, 'fr', { sensitivity: 'base', numeric: true }) ||
+          a.player.number - b.player.number
+      );
       const all = rows.flatMap((r) => r.entries);
       const notPlayed = players.filter((p) => !byPlayer.has(p.id));
 
