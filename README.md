@@ -38,6 +38,9 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
     | Manche perdue | 4 | 3 | 2 | 1 | 0 |
 
   - bilan de l'élève : sa compétence **selon chaque contrat joué**, puis le détail de chaque match, manche par manche.
+  - onglet **🎯 Bilan par contrat** :
+    - une vue d'ensemble sur une seule page (élèves × contrats, une case par manche, regroupées par match) ;
+    - une page par contrat : les élèves qui l'ont choisi, leur niveau à chaque match et à chaque manche, leur meilleur niveau et la répartition I / F / S / TB.
 - **Organisation** : tous contre tous, ou **matchs par poules** (de 2 à 8 poules) :
   - répartition aléatoire, en poules de niveau (homogènes) ou en poules hétérogènes (serpentin) ;
   - aperçu modifiable : touchez un élève pour le changer de poule ;

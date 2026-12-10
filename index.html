@@ -514,6 +514,7 @@
       .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .sm\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .sm\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
       .sm\:gap-5 { gap: 1.25rem; }
       .sm\:p-5 { padding: 1.25rem; }
       .sm\:p-6 { padding: 1.5rem; }
@@ -556,6 +557,10 @@
     .min-w-\[56px\] { min-width: 56px; }
     .ml-1 { margin-left: 0.25rem; }
     .w-8 { width: 2rem; }
+    .text-\[9px\] { font-size: 9px; line-height: 1.2; }
+    .align-top { vertical-align: top; }
+    .align-middle { vertical-align: middle; }
+    .opacity-70 { opacity: 0.7; }
     .h-7 { height: 1.75rem; }
     .pr-2 { padding-right: 0.5rem; }
     .leading-none { line-height: 1; }
@@ -751,6 +756,7 @@
           expandedPlayerId: null,
           matrixFilter: '',
           historyFilter: '',
+          contractView: '__all__',
           classSearchFilter: '',
           showBulkPaste: false,
         },
@@ -4147,7 +4153,8 @@
         ? 'from-teal-800 via-teal-700 to-emerald-600'
         : 'from-[#0A284A] via-[#0F3D6E] to-[#1E40AF]';
 
-      const tab = state.ui.activeTab || 'tables';
+      let tab = state.ui.activeTab || 'tables';
+      if (tab === 'contracts' && t.mode !== 'competence') tab = 'tables';
 
       return `
         <!-- En-tête d'impression dédié -->
@@ -4249,10 +4256,11 @@
             </div>
 
             <!-- Navigation 4 onglets -->
-            <nav class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1" role="tablist">
+            <nav class="grid grid-cols-2 ${t.mode === 'competence' ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-1.5 pt-1" role="tablist">
               ${[
                 { id: 'tables', label: 'Tables en direct', icon: '🏓' },
                 { id: 'ranking', label: 'Classement & Scores', icon: '🏆' },
+                ...(t.mode === 'competence' ? [{ id: 'contracts', label: 'Bilan par contrat', icon: '🎯' }] : []),
                 { id: 'matrix', label: 'Grille N×N', icon: '⊞' },
                 { id: 'history', label: 'Historique & Restants', icon: '🕒' },
               ]
@@ -4311,6 +4319,7 @@
           ${tab === 'ranking' ? renderRankingTab() : ''}
           ${tab === 'matrix' ? renderMatrixTab() : ''}
           ${tab === 'history' ? renderHistoryTab() : ''}
+          ${tab === 'contracts' && t.mode === 'competence' ? renderContractsTab() : ''}
         </main>
       `;
     }
@@ -4646,6 +4655,236 @@
           ).join('')}
         </div>
       `;
+    }
+
+    function setContractView(value) {
+      state.ui.contractView = value;
+      saveState();
+      render();
+    }
+
+    /** Toutes les manches de la séance, regroupées par contrat puis par élève puis par match */
+    function collectContractData() {
+      const t = state.tournament;
+      const rows = computeStandings();
+      const NONE = 'Sans contrat';
+      const contracts = [...(t.contracts || [])];
+      const data = new Map(); // contrat -> Map(playerId -> [entries])
+      rows.forEach((row) => {
+        row.entries.forEach((e) => {
+          const key = e.contract || NONE;
+          if (!contracts.includes(key)) contracts.push(key);
+          if (!data.has(key)) data.set(key, new Map());
+          const byPlayer = data.get(key);
+          if (!byPlayer.has(row.player.id)) byPlayer.set(row.player.id, []);
+          byPlayer.get(row.player.id).push(e);
+        });
+      });
+      return { contracts, data, players: t.players };
+    }
+
+    /** Cases d'un élève pour un contrat, regroupées par match (M1, M2, M3 dans chaque groupe) */
+    function renderEntriesByMatch(entries) {
+      const byMatch = new Map();
+      entries
+        .slice()
+        .sort((a, b) => a.order - b.order || a.set - b.set)
+        .forEach((e) => {
+          if (!byMatch.has(e.matchId)) byMatch.set(e.matchId, []);
+          byMatch.get(e.matchId).push(e);
+        });
+      return Array.from(byMatch.values())
+        .map((list) => {
+          const opp = getPlayer(list[0].opponentId);
+          return `
+            <span class="inline-flex flex-col items-center gap-0.5 p-1 rounded-lg bg-white border border-slate-200" title="Match contre #${opp.number} ${escapeHtml(opp.name)}">
+              <span class="text-[9px] font-black text-slate-400 leading-none">vs #${opp.number}</span>
+              <span class="inline-flex gap-0.5">${list
+                .map((e) => levelBox(e.level, `vs #${opp.number}${e.nSets > 1 ? ` · manche ${e.set}` : ''} · ${e.c} contrat / ${e.k} classique${e.k > 1 ? 's' : ''}`))
+                .join('')}</span>
+            </span>`;
+        })
+        .join('');
+    }
+
+    function levelCounts(entries) {
+      const counts = { 4: 0, 3: 0, 2: 0, 0: 0, 1: 0 };
+      entries.forEach((e) => {
+        counts[e.level] = (counts[e.level] || 0) + 1;
+      });
+      return counts;
+    }
+
+    function renderCountsLine(counts) {
+      return [4, 3, 2, 0]
+        .filter((lv) => counts[lv] > 0)
+        .map((lv) => `<span class="inline-flex items-center gap-1">${levelBox(lv)}<span class="text-xs font-black text-slate-700 tabular-nums">×${counts[lv]}</span></span>`)
+        .join('') + (counts[1] > 0 ? `<span class="inline-flex items-center gap-1">${levelBox(1)}<span class="text-xs font-black text-slate-700 tabular-nums">×${counts[1]}</span></span>` : '');
+    }
+
+    /** Onglet 5 (mode Compétence) : vue d'ensemble élèves × contrats, ou page d'un contrat */
+    function renderContractsTab() {
+      const t = state.tournament;
+      const { contracts, data, players } = collectContractData();
+      const view = state.ui.contractView && (state.ui.contractView === '__all__' || contracts.includes(state.ui.contractView))
+        ? state.ui.contractView
+        : '__all__';
+      const letter = (i) => String.fromCharCode(65 + i);
+
+      const chips = `
+        <div class="flex flex-wrap gap-2 no-print">
+          <button type="button" onclick="setContractView('__all__')"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition ${
+              view === '__all__' ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+            }">📋 Vue d'ensemble</button>
+          ${contracts
+            .map((ct, i) => {
+              const n = data.has(ct) ? data.get(ct).size : 0;
+              return `
+                <button type="button" onclick="setContractView(${escapeHtml(JSON.stringify(ct))})"
+                  class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold border-2 transition text-left ${
+                    view === ct ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-violet-200 text-violet-900 hover:bg-violet-100'
+                  }">
+                  <span class="opacity-70">${letter(i)}.</span> ${escapeHtml(ct)}
+                  <span class="ml-1 px-1.5 py-0.5 rounded-md text-[10px] ${view === ct ? 'bg-white/20' : 'bg-violet-50'}">${n} élève${n > 1 ? 's' : ''}</span>
+                </button>`;
+            })
+            .join('')}
+        </div>`;
+
+      const legend = `<div class="bg-white rounded-2xl border border-slate-200 p-3">${renderLevelLegend()}</div>`;
+
+      // ---------------- Vue d'ensemble : une ligne par élève, une colonne par contrat
+      if (view === '__all__') {
+        const usedContracts = contracts.filter((ct) => data.has(ct));
+        const pools = isPoolTournament() ? Array.from({ length: t.numPools || 1 }, (_, i) => i) : [null];
+        const body = pools
+          .map((pi) => {
+            const list = players.filter((p) => pi === null || p.pool === pi);
+            return `
+              ${pi !== null ? `<tr class="bg-amber-50"><td colspan="${usedContracts.length + 1}" class="px-3 py-1.5 text-xs font-black text-amber-900">${poolLabel(pi)}</td></tr>` : ''}
+              ${list
+                .map(
+                  (p) => `
+                  <tr class="align-top">
+                    <td class="sticky left-0 z-10 bg-white py-2 px-3 border-r border-slate-200 whitespace-nowrap text-sm font-extrabold text-slate-900">
+                      <span class="text-slate-400 font-black mr-1">#${p.number}</span>${escapeHtml(p.name)}
+                    </td>
+                    ${usedContracts
+                      .map((ct) => {
+                        const entries = data.get(ct).get(p.id) || [];
+                        return `<td class="py-2 px-2">${
+                          entries.length ? `<div class="flex flex-wrap gap-1">${renderEntriesByMatch(entries)}</div>` : '<span class="text-slate-200">—</span>'
+                        }</td>`;
+                      })
+                      .join('')}
+                  </tr>`
+                )
+                .join('')}`;
+          })
+          .join('');
+
+        return `
+          <div class="space-y-4">
+            ${chips}
+            ${legend}
+            <section class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200">
+                <h2 class="text-base sm:text-lg font-black text-slate-900">Bilan de compétence par contrat — vue d'ensemble</h2>
+                <p class="text-xs text-slate-500">Chaque groupe = un match (vs #numéro de l'adversaire), chaque case = une manche. Touchez un contrat ci-dessus pour sa page détaillée.</p>
+              </div>
+              ${
+                usedContracts.length === 0
+                  ? `<p class="p-6 text-center text-sm text-slate-500">Aucune manche validée pour le moment.</p>`
+                  : `<div class="overflow-x-auto print-full-height">
+                      <table class="w-full border-collapse">
+                        <thead>
+                          <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-violet-900">
+                            <th class="sticky left-0 z-10 bg-slate-50 py-2.5 px-3 text-left border-r border-slate-200 min-w-[130px] text-slate-600 uppercase tracking-wider">Élève</th>
+                            ${usedContracts
+                              .map((ct) => `<th class="py-2.5 px-2 text-left min-w-[130px]">🎯 ${letter(contracts.indexOf(ct))}. ${escapeHtml(ct)}</th>`)
+                              .join('')}
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">${body}</tbody>
+                      </table>
+                    </div>`
+              }
+            </section>
+          </div>`;
+      }
+
+      // ---------------- Page d'un contrat : élèves qui l'ont choisi et leurs niveaux
+      const byPlayer = data.get(view) || new Map();
+      const rows = Array.from(byPlayer.entries()).map(([pid, entries]) => ({
+        player: getPlayer(pid),
+        entries,
+        best: Math.max(...entries.map((e) => e.level)),
+        counts: levelCounts(entries),
+        matches: new Set(entries.map((e) => e.matchId)).size,
+      }));
+      rows.sort((a, b) => b.best - a.best || b.counts[4] - a.counts[4] || b.counts[3] - a.counts[3] || b.counts[2] - a.counts[2] || a.player.number - b.player.number);
+      const all = rows.flatMap((r) => r.entries);
+      const notPlayed = players.filter((p) => !byPlayer.has(p.id));
+
+      return `
+        <div class="space-y-4">
+          ${chips}
+          ${legend}
+          <section class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 space-y-2">
+              <h2 class="text-base sm:text-lg font-black text-violet-900">🎯 ${letter(contracts.indexOf(view))}. ${escapeHtml(view)}</h2>
+              <p class="text-xs text-slate-500">
+                ${rows.length} élève${rows.length > 1 ? 's ont' : ' a'} choisi ce contrat · ${all.length} manche${all.length > 1 ? 's' : ''} jouée${all.length > 1 ? 's' : ''}
+              </p>
+              ${all.length ? `<div class="flex flex-wrap items-center gap-3"><span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Toute la classe :</span>${renderCountsLine(levelCounts(all))}</div>` : ''}
+            </div>
+            ${
+              rows.length === 0
+                ? `<p class="p-6 text-center text-sm text-slate-500">Aucun élève n'a encore joué ce contrat.</p>`
+                : `<div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                      <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                          <th class="py-3 px-4">Élève</th>
+                          ${isPoolTournament() ? '<th class="py-3 px-4 text-center">Poule</th>' : ''}
+                          <th class="py-3 px-4 text-center">Matchs</th>
+                          <th class="py-3 px-4">Niveau à chaque match et chaque manche</th>
+                          <th class="py-3 px-4 text-center">Meilleur</th>
+                          <th class="py-3 px-4 hidden sm:table-cell">Répartition</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100 text-sm">
+                        ${rows
+                          .map(
+                            (r) => `
+                            <tr class="align-middle">
+                              <td class="py-3 px-4 whitespace-nowrap">
+                                <span class="px-2 py-0.5 rounded-lg text-[11px] font-black bg-slate-100 text-slate-600">#${r.player.number}</span>
+                                <span class="font-extrabold text-slate-900 ml-1">${escapeHtml(r.player.name)}</span>
+                              </td>
+                              ${isPoolTournament() ? `<td class="py-3 px-4 text-center">${poolBadge(r.player.pool)}</td>` : ''}
+                              <td class="py-3 px-4 text-center font-bold text-slate-600 tabular-nums">${r.matches}</td>
+                              <td class="py-3 px-4"><div class="flex flex-wrap gap-1">${renderEntriesByMatch(r.entries)}</div></td>
+                              <td class="py-3 px-4 text-center">${levelBox(r.best)}</td>
+                              <td class="py-3 px-4 hidden sm:table-cell"><div class="flex flex-wrap gap-2">${renderCountsLine(r.counts)}</div></td>
+                            </tr>`
+                          )
+                          .join('')}
+                      </tbody>
+                    </table>
+                  </div>`
+            }
+            ${
+              notPlayed.length && rows.length
+                ? `<div class="px-5 py-3 border-t border-slate-200 text-xs text-slate-500">
+                    <strong class="text-slate-700">N'ont pas encore choisi ce contrat :</strong>
+                    ${notPlayed.map((p) => `#${p.number} ${escapeHtml(p.name)}`).join(' · ')}
+                  </div>`
+                : ''
+            }
+          </section>
+        </div>`;
     }
 
     /** Bilan de compétences d'un élève : par contrat, puis détail de chaque match et de chaque manche */
