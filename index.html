@@ -734,7 +734,8 @@
           // Organisation : tous contre tous ou matchs par poules
           format: 'all', // 'all' | 'pools'
           numPools: 2,
-          poolMethod: 'random', // 'random' | 'level' | 'snake'
+          poolMethod: 'manual', // 'manual' | 'random' | 'level' | 'snake'
+          manualPools: {}, // composition au clic : « Prénom#occurrence » -> indice de poule
           poolSeed: 1,
           poolOverrides: {},
           playerNames: Array.from({ length: defaultPlayers }, (_, i) => `Joueur ${i + 1}`),
@@ -757,6 +758,7 @@
           matrixFilter: '',
           historyFilter: '',
           contractView: '__all__',
+          activePool: 0,
           classSearchFilter: '',
           showBulkPaste: false,
         },
@@ -800,6 +802,12 @@
           config: { ...def.config, ...(parsed.config || {}) },
           ui: { ...def.ui, ...(parsed.ui || {}) },
         };
+
+        // Première ouverture après l'ajout de la composition au clic : elle devient la méthode par défaut
+        if (!parsed.config || !Object.prototype.hasOwnProperty.call(parsed.config, 'manualPools')) {
+          merged.config.poolMethod = 'manual';
+          merged.config.manualPools = {};
+        }
 
         // Sécuriser la sélection de classe si la classe a été supprimée
         if (merged.config.selectedClassId && !savedClasses.some((c) => c.id === merged.config.selectedClassId)) {
@@ -985,6 +993,16 @@
       const result = new Array(n).fill(0);
       const method = state.config.poolMethod;
 
+      // Composition au clic : chaque élève est dans la poule choisie par le professeur (-1 = pas encore placé)
+      if (method === 'manual') {
+        const manual = getManualPools();
+        names.forEach((name, i) => {
+          const o = manual[manualPoolKey(names, i)];
+          result[i] = Number.isInteger(o) && o >= 0 && o < k ? o : -1;
+        });
+        return result;
+      }
+
       if (method === 'snake') {
         for (let i = 0; i < n; i++) {
           const round = Math.floor(i / k);
@@ -1017,10 +1035,109 @@
       return result;
     }
 
+    /** Clé stable d'un élève (prénom + rang d'homonyme) : survit au cochage des absents */
+    function manualPoolKey(names, i) {
+      const name = names[i];
+      let occ = 0;
+      for (let j = 0; j < i; j++) if (names[j] === name) occ++;
+      return `${name}#${occ}`;
+    }
+
+    function getManualPools() {
+      const m = state.config.manualPools;
+      return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+    }
+
+    function getActivePool(k) {
+      const a = parseInt(state.ui.activePool, 10);
+      return Number.isInteger(a) && a >= 0 && a < k ? a : 0;
+    }
+
+    function setActivePool(pi) {
+      state.ui.activePool = pi;
+      saveState();
+      render();
+    }
+
+    /**
+     * Clic sur un prénom : l'élève rejoint la poule active (ou en sort s'il y était déjà).
+     * Quand la poule active atteint sa taille cible, la poule suivante incomplète devient active.
+     */
+    function toggleStudentInActivePool(i) {
+      const names = getEffectivePlayerNames();
+      if (i < 0 || i >= names.length) return;
+      const n = names.length;
+      const k = getEffectiveNumPools(n);
+      const active = getActivePool(k);
+      const key = manualPoolKey(names, i);
+      const manual = { ...getManualPools() };
+      const current = computePoolAssignment(names)[i];
+
+      if (current === active) {
+        delete manual[key];
+      } else {
+        const sizes = getPoolSizes(computePoolAssignment(names), k);
+        const maxSize = getPoolBounds(n).maxSize;
+        if (sizes[active] >= maxSize) {
+          showToast(`La ${poolLabel(active)} est complète (${maxSize} élèves maximum).`, 'warning');
+          return;
+        }
+        manual[key] = active;
+      }
+      state.config.manualPools = manual;
+
+      // Passage automatique à la poule suivante quand la poule active est pleine
+      const after = computePoolAssignment(names);
+      const sizes = getPoolSizes(after, k);
+      const target = Math.ceil(n / k);
+      const unplaced = after.filter((p) => p === -1).length;
+      if (current !== active && sizes[active] >= target && unplaced > 0) {
+        for (let step = 1; step < k; step++) {
+          const next = (active + step) % k;
+          if (sizes[next] < target) {
+            state.ui.activePool = next;
+            break;
+          }
+        }
+      }
+      afterPoolChange();
+    }
+
+    function clearManualPools() {
+      state.config.manualPools = {};
+      state.ui.activePool = 0;
+      afterPoolChange();
+      showToast('Poules vidées : touchez une poule puis les prénoms.', 'info');
+    }
+
+    /** Place les élèves restants dans les poules les moins remplies (au hasard) */
+    function fillRemainingPools() {
+      const names = getEffectivePlayerNames();
+      const n = names.length;
+      const k = getEffectiveNumPools(n);
+      const assignment = computePoolAssignment(names);
+      const sizes = getPoolSizes(assignment, k);
+      const manual = { ...getManualPools() };
+      const rest = names.map((_, i) => i).filter((i) => assignment[i] === -1);
+      for (let x = rest.length - 1; x > 0; x--) {
+        const y = Math.floor(Math.random() * (x + 1));
+        [rest[x], rest[y]] = [rest[y], rest[x]];
+      }
+      rest.forEach((i) => {
+        let best = 0;
+        for (let p = 1; p < k; p++) if (sizes[p] < sizes[best]) best = p;
+        manual[manualPoolKey(names, i)] = best;
+        sizes[best]++;
+      });
+      state.config.manualPools = manual;
+      afterPoolChange();
+      if (rest.length) showToast(`${rest.length} élève${rest.length > 1 ? 's placés' : ' placé'} automatiquement.`, 'info');
+    }
+
     function getPoolSizes(assignment, k) {
       const sizes = new Array(k).fill(0);
       assignment.forEach((p) => {
-        sizes[p]++;
+        if (p >= 0 && p < k) sizes[p]++;
       });
       return sizes;
     }
@@ -1471,7 +1588,7 @@
     }
 
     function setPoolMethod(method) {
-      if (!['random', 'level', 'snake'].includes(method)) return;
+      if (!['manual', 'random', 'level', 'snake'].includes(method)) return;
       state.config.poolMethod = method;
       state.config.poolOverrides = {};
       afterPoolChange();
@@ -2153,6 +2270,11 @@
       }
       if (usePools) {
         const b = getPoolBounds(names.length);
+        const unplaced = assignment.filter((pi) => pi === -1).length;
+        if (unplaced > 0) {
+          showToast(`${unplaced} élève${unplaced > 1 ? 's ne sont' : " n'est"} dans aucune poule : touchez une poule puis leur prénom.`, 'warning');
+          return;
+        }
         const bad = poolSizes.findIndex((sz) => sz < b.minSize || sz > b.maxSize);
         if (bad !== -1) {
           showToast(
@@ -3687,6 +3809,84 @@
       `;
     }
 
+    /** Composition des poules au clic : choisir une poule, puis toucher les prénoms */
+    function renderManualPoolBuilder(names, assignment, sizes, k, bounds, competence) {
+      const active = getActivePool(k);
+      const target = Math.ceil(names.length / k);
+      const unplaced = assignment.filter((pi) => pi === -1).length;
+      const POOL_COLORS = ['#1E40AF', '#0F766E', '#B45309', '#7C3AED', '#BE123C', '#0E7490', '#4D7C0F', '#9333EA'];
+      const color = (pi) => POOL_COLORS[pi % POOL_COLORS.length];
+      const sizeOk = (sz) => sz >= bounds.minSize && sz <= bounds.maxSize;
+
+      return `
+        <div class="space-y-3">
+          <div class="text-sm font-extrabold text-slate-800">1. Touchez une poule</div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            ${sizes
+              .map(
+                (sz, pi) => `
+                <button type="button" onclick="setActivePool(${pi})"
+                  class="px-3 py-2.5 rounded-xl border-2 text-left transition active:scale-95"
+                  style="${pi === active ? `background:${color(pi)};border-color:${color(pi)};color:#fff;` : `background:#fff;border-color:${color(pi)}55;color:${color(pi)};`}">
+                  <span class="block text-sm font-black">${pi === active ? '👉 ' : ''}${poolLabel(pi)}</span>
+                  <span class="block text-[11px] font-bold ${pi === active ? '' : 'opacity-70'}">
+                    ${sz} élève${sz > 1 ? 's' : ''}${sizeOk(sz) ? ' ✓' : competence ? ' · 3 à 6' : ''}
+                  </span>
+                </button>`
+              )
+              .join('')}
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="text-sm font-extrabold text-slate-800">
+              2. Touchez les élèves de la <span style="color:${color(active)}">${poolLabel(active)}</span>
+            </div>
+            <span class="text-xs font-bold ${unplaced ? 'text-amber-700' : 'text-emerald-700'}">
+              ${unplaced ? `${unplaced} élève${unplaced > 1 ? 's' : ''} à placer` : '✓ Tous les élèves sont placés'}
+            </span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+            ${names
+              .map((name, i) => {
+                const pi = assignment[i];
+                const placed = pi >= 0;
+                const inActive = pi === active;
+                const style = inActive
+                  ? `background:${color(pi)};border-color:${color(pi)};color:#fff;`
+                  : placed
+                  ? `background:#fff;border-color:${color(pi)}66;color:#94a3b8;`
+                  : 'background:#fff;border-color:#cbd5e1;color:#0f172a;';
+                return `
+                  <button type="button" onclick="toggleStudentInActivePool(${i})"
+                    class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border-2 text-left text-xs sm:text-sm font-bold transition active:scale-95"
+                    style="${style}">
+                    <span class="truncate">${escapeHtml(name)}</span>
+                    ${
+                      placed
+                        ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-black" style="${inActive ? 'background:rgba(255,255,255,0.25);color:#fff;' : `background:${color(pi)};color:#fff;`}">${poolLetter(pi)}</span>`
+                        : ''
+                    }
+                  </button>`;
+              })
+              .join('')}
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            ${
+              unplaced
+                ? `<button type="button" onclick="fillRemainingPools()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition">🎲 Placer les ${unplaced} restant${unplaced > 1 ? 's' : ''} au hasard</button>`
+                : ''
+            }
+            <button type="button" onclick="clearManualPools()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 transition">↺ Vider les poules</button>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            Astuce : quand la poule active atteint ${target} élève${target > 1 ? 's' : ''}, la poule suivante est sélectionnée automatiquement.
+            Un élève grisé est déjà dans une autre poule : touchez-le pour le faire passer dans la poule active.
+          </p>
+        </div>
+      `;
+    }
+
     /** Sous-panneau : organisation des rencontres (tous contre tous / poules) */
     function renderFormatPanel(names, partnership) {
       const n = names.length;
@@ -3739,16 +3939,19 @@
             ? "l'ordre de la liste de classe (réorganisez-la avec « ✎ Modifier » si besoin)"
             : "l'ordre des joueurs #1, #2, #3… (saisissez-les du plus fort au plus faible)";
         const methodHints = {
+          manual: 'Touchez une poule, puis les prénoms de ses élèves. Touchez à nouveau un prénom pour le retirer.',
           random: 'Tirage au sort équilibré en effectif. « Nouveau tirage » pour redistribuer.',
           level: `Découpage selon ${listOrigin} : la Poule A regroupe les premiers, la dernière poule les suivants. Chacun joue contre des adversaires de son niveau.`,
           snake: `Distribution en serpentin selon ${listOrigin} (1→A, 2→B, 3→C, 4→C, 5→B…) : chaque poule mélange tous les niveaux.`,
         };
         const methods = [
+          { id: 'manual', icon: '✋', label: 'Au clic' },
           { id: 'random', icon: '🎲', label: 'Aléatoire' },
           { id: 'level', icon: '🎯', label: 'Poules de niveau' },
           { id: 'snake', icon: '⚖️', label: 'Poules hétérogènes' },
         ];
         const tooSmall = sizes.some((sz) => sz < bounds.minSize || sz > bounds.maxSize);
+        const unplacedCount = assignment.filter((pi) => pi === -1).length;
 
         body = `
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
@@ -3797,6 +4000,7 @@
               <p class="text-xs text-slate-600 leading-relaxed">${methodHints[method] || methodHints.random}</p>
             </div>
 
+            ${method === 'manual' ? renderManualPoolBuilder(names, assignment, sizes, k, bounds, competence) : `
             <div class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-bold text-slate-500">
@@ -3853,6 +4057,7 @@
                   : ''
               }
             </div>
+            `}
           </div>
         `;
       }

@@ -42,8 +42,8 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
     - une vue d'ensemble sur une seule page (élèves × contrats, une case par manche, regroupées par match) ;
     - une page par contrat : les élèves qui l'ont choisi, leur niveau à chaque match et à chaque manche, leur meilleur niveau et la répartition I / F / S / TB.
 - **Organisation** : tous contre tous, ou **matchs par poules** (de 2 à 8 poules) :
-  - répartition aléatoire, en poules de niveau (homogènes) ou en poules hétérogènes (serpentin) ;
-  - aperçu modifiable : touchez un élève pour le changer de poule ;
+  - **composition au clic** : touchez une poule, puis les prénoms de ses élèves (la poule suivante s'active toute seule quand la poule est pleine) ;
+  - ou répartition automatique : aléatoire, en poules de niveau (homogènes) ou en poules hétérogènes (serpentin) ;
   - classement, grille et historique séparés pour chaque poule.
 - **Équité stricte tour par tour** : aucun élève ne rejoue tant que les autres n'ont pas joué, et personne n'est appelé sur deux tables à la fois.
 - **Listes de classes** importées (CSV, TXT, Pronote) et anonymisées selon le RGPD (« Prénom N. »).
