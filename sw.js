@@ -1,5 +1,5 @@
 // Service worker : l'application s'ouvre même sans réseau (gymnase sans Wi-Fi).
-const CACHE = 'tennis-de-table-eps-v5';
+const CACHE = 'tennis-de-table-eps-v6';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
