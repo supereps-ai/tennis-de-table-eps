@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-  <title>Tennis de table EPS</title>
+  <title>Ping EPS</title>
   <style>
     /* ==========================================================================
        FEUILLE DE STYLE 100 % AUTONOME (ZÉRO DÉPENDANCE INTERNET / HORS LIGNE)
@@ -3554,7 +3554,7 @@
       }
 
       const modeLabel = t.mode === 'partnership' ? `Partenariat (${getScoreUnit()})` : modeDisplayName(t.mode);
-      lines.push([esc('Tennis de table EPS'), esc(modeLabel), esc(t.className ? `Classe : ${t.className}` : ''), esc(pools ? `${t.numPools} poules` : 'Tous contre tous')].join(sep));
+      lines.push([esc('Ping EPS'), esc(modeLabel), esc(t.className ? `Classe : ${t.className}` : ''), esc(pools ? `${t.numPools} poules` : 'Tous contre tous')].join(sep));
       lines.push('');
 
       if (t.mode === 'competence') {
@@ -3706,7 +3706,7 @@
                   ${modeIcon(cfg.mode)}
                 </div>
                 <div>
-                  <h1 class="text-2xl sm:text-3xl font-black tracking-tight">Tennis de table EPS</h1>
+                  <h1 class="text-2xl sm:text-3xl font-black tracking-tight">Ping EPS</h1>
                   <p class="text-xs sm:text-sm text-white/85 font-medium">
                     Tournoi équitable tour par tour · Confrontation, Partenariat &amp; Compétence
                   </p>
@@ -4602,7 +4602,7 @@
         <!-- En-tête d'impression dédié -->
         <div class="print-only p-4 border-b-2 border-slate-800 mb-4">
           <h1 class="text-xl font-black">
-            Tennis de table EPS — ${partnership ? `Mode Partenariat (${escapeHtml(getScoreUnit())})` : `Mode ${modeDisplayName(t.mode)}`}
+            Ping EPS — ${partnership ? `Mode Partenariat (${escapeHtml(getScoreUnit())})` : `Mode ${modeDisplayName(t.mode)}`}
             ${t.className ? ` · Classe ${escapeHtml(t.className)}` : ''}
             ${isPoolTournament() ? ` · ${t.numPools} poules` : ''}
           </h1>
@@ -4621,7 +4621,7 @@
                 </div>
                 <div>
                   <div class="flex items-center gap-2 flex-wrap">
-                    <h1 class="text-lg sm:text-xl font-black tracking-tight">Tennis de table EPS</h1>
+                    <h1 class="text-lg sm:text-xl font-black tracking-tight">Ping EPS</h1>
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-white/20">
                       ${partnership ? `Partenariat · ${escapeHtml(getScoreUnit())}` : modeDisplayName(t.mode)}
                     </span>
