@@ -43,7 +43,7 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
     - une page par contrat : les élèves qui l'ont choisi, leur niveau à chaque match et à chaque manche, leur meilleur niveau et la répartition I / F / S / TB.
 - **Organisation** : tous contre tous, ou **matchs par poules** (de 2 à 8 poules) :
   - **composition au clic** : touchez une poule, puis les prénoms de ses élèves (la poule suivante s'active toute seule quand la poule est pleine) ;
-  - ou répartition automatique : aléatoire, en poules de niveau (homogènes) ou en poules hétérogènes (serpentin) ;
+  - ou répartition aléatoire ;
   - classement, grille et historique séparés pour chaque poule.
 - **Tournois en cours** : chaque tournoi lancé est enregistré automatiquement sur l'appareil. Le bouton « ⌂ Menu » permet d'en sortir sans rien perdre, puis de le reprendre plus tard depuis l'écran d'accueil (il peut aussi être renommé ou supprimé).
 - **Équité stricte tour par tour** : aucun élève ne rejoue tant que les autres n'ont pas joué, et personne n'est appelé sur deux tables à la fois.

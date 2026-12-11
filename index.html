@@ -736,7 +736,7 @@
           // Organisation : tous contre tous ou matchs par poules
           format: 'all', // 'all' | 'pools'
           numPools: 2,
-          poolMethod: 'manual', // 'manual' | 'random' | 'level' | 'snake'
+          poolMethod: 'manual', // 'manual' (au clic) | 'random' (aléatoire)
           manualPools: {}, // composition au clic : « Prénom#occurrence » -> indice de poule
           poolSeed: 1,
           poolOverrides: {},
@@ -810,6 +810,8 @@
           merged.config.poolMethod = 'manual';
           merged.config.manualPools = {};
         }
+
+        if (!['manual', 'random'].includes(merged.config.poolMethod)) merged.config.poolMethod = 'manual';
 
         // Sécuriser la sélection de classe si la classe a été supprimée
         if (merged.config.selectedClassId && !savedClasses.some((c) => c.id === merged.config.selectedClassId)) {
@@ -1818,7 +1820,7 @@
     }
 
     function setPoolMethod(method) {
-      if (!['manual', 'random', 'level', 'snake'].includes(method)) return;
+      if (!['manual', 'random'].includes(method)) return;
       state.config.poolMethod = method;
       state.config.poolOverrides = {};
       afterPoolChange();
@@ -4171,21 +4173,13 @@
         const sizes = getPoolSizes(assignment, k);
         const hasOverrides = Object.keys(getPoolOverrides()).length > 0;
         const method = cfg.poolMethod;
-        const listOrigin =
-          cfg.selectionMode === 'class'
-            ? "l'ordre de la liste de classe (réorganisez-la avec « ✎ Modifier » si besoin)"
-            : "l'ordre des joueurs #1, #2, #3… (saisissez-les du plus fort au plus faible)";
         const methodHints = {
           manual: 'Touchez une poule, puis les prénoms de ses élèves. Touchez à nouveau un prénom pour le retirer.',
           random: 'Tirage au sort équilibré en effectif. « Nouveau tirage » pour redistribuer.',
-          level: `Découpage selon ${listOrigin} : la Poule A regroupe les premiers, la dernière poule les suivants. Chacun joue contre des adversaires de son niveau.`,
-          snake: `Distribution en serpentin selon ${listOrigin} (1→A, 2→B, 3→C, 4→C, 5→B…) : chaque poule mélange tous les niveaux.`,
         };
         const methods = [
           { id: 'manual', icon: '✋', label: 'Au clic' },
           { id: 'random', icon: '🎲', label: 'Aléatoire' },
-          { id: 'level', icon: '🎯', label: 'Poules de niveau' },
-          { id: 'snake', icon: '⚖️', label: 'Poules hétérogènes' },
         ];
         const tooSmall = sizes.some((sz) => sz < bounds.minSize || sz > bounds.maxSize);
         const unplacedCount = assignment.filter((pi) => pi === -1).length;
