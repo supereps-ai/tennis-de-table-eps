@@ -45,6 +45,7 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
   - **composition au clic** : touchez une poule, puis les prénoms de ses élèves (la poule suivante s'active toute seule quand la poule est pleine) ;
   - ou répartition automatique : aléatoire, en poules de niveau (homogènes) ou en poules hétérogènes (serpentin) ;
   - classement, grille et historique séparés pour chaque poule.
+- **Tournois en cours** : chaque tournoi lancé est enregistré automatiquement sur l'appareil. Le bouton « ⌂ Menu » permet d'en sortir sans rien perdre, puis de le reprendre plus tard depuis l'écran d'accueil (il peut aussi être renommé ou supprimé).
 - **Équité stricte tour par tour** : aucun élève ne rejoue tant que les autres n'ont pas joué, et personne n'est appelé sur deux tables à la fois.
 - **Listes de classes** importées (CSV, TXT, Pronote) et anonymisées selon le RGPD (« Prénom N. »).
 - **Export** du classement et de l'historique en CSV, et impression.

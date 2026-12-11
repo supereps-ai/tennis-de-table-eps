@@ -557,6 +557,7 @@
     .min-w-\[56px\] { min-width: 56px; }
     .ml-1 { margin-left: 0.25rem; }
     .w-8 { width: 2rem; }
+    .h-9 { height: 2.25rem; }
     .text-\[9px\] { font-size: 9px; line-height: 1.2; }
     .align-top { vertical-align: top; }
     .align-middle { vertical-align: middle; }
@@ -643,6 +644,7 @@
 
     const STORAGE_KEY = 'tennis_de_table_eps_v3';
     const CLASSES_STORAGE_KEY = 'tennis_de_table_eps_classes_v1';
+    const TOURNAMENTS_STORAGE_KEY = 'tennis_de_table_eps_tournaments_v1';
 
     // ============================================================================
     // UTILITAIRES GÉNÉRAUX (SÉCURITÉ HTML, TOASTS, HORODATAGE)
@@ -833,13 +835,235 @@
       }
     }
 
-    /** Enregistre l'état courant dans localStorage */
+    /** Enregistre l'état courant dans localStorage (et met à jour le tournoi dans « Tournois en cours ») */
     function saveState() {
+      if (state.tournament && state.tournament.id) syncActiveTournament();
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (_) {
         // Ignorer silencieusement si le stockage est indisponible
       }
+    }
+
+    // ============================================================================
+    // TOURNOIS ENREGISTRÉS (« TOURNOIS EN COURS »)
+    // ============================================================================
+
+    function loadSavedTournaments() {
+      try {
+        const raw = localStorage.getItem(TOURNAMENTS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter((x) => x && x.id && Array.isArray(x.players) && Array.isArray(x.matches)) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function persistSavedTournaments() {
+      try {
+        localStorage.setItem(TOURNAMENTS_STORAGE_KEY, JSON.stringify(savedTournaments));
+        return true;
+      } catch (_) {
+        showToast('Mémoire de l’appareil pleine : supprimez d’anciens tournois.', 'warning');
+        return false;
+      }
+    }
+
+    function makeTournamentId() {
+      return 'trn_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    }
+
+    function defaultTournamentName(t) {
+      const who = t.className ? t.className : `${t.players.length} élèves`;
+      return `${modeDisplayName(t.mode)} · ${who}`;
+    }
+
+    /** Copie le tournoi actif dans la liste enregistrée (création ou mise à jour) */
+    function syncActiveTournament() {
+      const t = state.tournament;
+      if (!t) return;
+      if (!t.id) t.id = makeTournamentId();
+      if (!t.name) t.name = defaultTournamentName(t);
+      t.updatedAt = Date.now();
+      const copy = JSON.parse(JSON.stringify(t));
+      const idx = savedTournaments.findIndex((x) => x.id === t.id);
+      if (idx === -1) savedTournaments.unshift(copy);
+      else savedTournaments[idx] = copy;
+      persistSavedTournaments();
+    }
+
+    function getTournamentProgress(t) {
+      const total = t.matches.length;
+      const done = t.matches.filter((m) => m.status === 'completed').length;
+      return { total, done, pct: total ? Math.round((done / total) * 100) : 0, finished: total > 0 && done === total };
+    }
+
+    function formatDateTime(ts) {
+      if (!ts) return '';
+      try {
+        return new Date(ts).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      } catch (_) {
+        return '';
+      }
+    }
+
+    /** Reprend un tournoi enregistré exactement là où il s'était arrêté */
+    function resumeTournament(id) {
+      const saved = savedTournaments.find((x) => x.id === id);
+      if (!saved) return;
+      if (state.tournament && state.tournament.id && state.tournament.id !== id) syncActiveTournament();
+      state.tournament = JSON.parse(JSON.stringify(saved));
+      state.phase = 'tournament';
+      state.ui.activeTab = 'tables';
+      state.ui.expandedPlayerId = null;
+      state.ui.matrixFilter = '';
+      state.ui.historyFilter = '';
+      saveState();
+      render();
+      window.scrollTo(0, 0);
+      showToast(`Tournoi « ${saved.name} » repris.`, 'success');
+    }
+
+    function openRenameTournamentModal(id) {
+      const saved = savedTournaments.find((x) => x.id === id);
+      if (!saved) return;
+      openModal(`
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+          <div class="bg-[#0F3D6E] px-6 py-4 text-white flex items-center justify-between">
+            <h2 class="text-lg font-extrabold">Renommer le tournoi</h2>
+            <button type="button" onclick="closeModal()" class="p-2 rounded-xl hover:bg-white/10 transition" aria-label="Fermer">✕</button>
+          </div>
+          <form id="rename-tournament-form" class="p-6 space-y-4">
+            <input id="rename-tournament-input" type="text" maxlength="60" value="${escapeHtml(saved.name)}"
+              class="w-full px-4 py-3 rounded-xl bg-slate-50 border-2 border-slate-200 font-bold text-slate-900 focus:bg-white focus:border-[#1E40AF] focus:outline-none" />
+            <div class="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button type="button" onclick="closeModal()" class="px-5 py-3 rounded-xl font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Annuler</button>
+              <button type="submit" class="px-5 py-3 rounded-xl font-bold text-white bg-[#1E40AF] hover:bg-[#0F3D6E] shadow-sm transition">Enregistrer</button>
+            </div>
+          </form>
+        </div>
+      `);
+      const input = document.getElementById('rename-tournament-input');
+      if (input) input.select();
+      const form = document.getElementById('rename-tournament-form');
+      if (form) {
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = (input ? input.value : '').trim();
+          if (!name) return;
+          saved.name = name.slice(0, 60);
+          persistSavedTournaments();
+          closeModal();
+          render();
+        });
+      }
+    }
+
+    function confirmDeleteTournament(id) {
+      const saved = savedTournaments.find((x) => x.id === id);
+      if (!saved) return;
+      const prog = getTournamentProgress(saved);
+      openModal(`
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+          <div class="bg-rose-600 px-6 py-4 text-white flex items-center justify-between">
+            <h2 class="text-lg font-extrabold">Supprimer ce tournoi ?</h2>
+            <button type="button" onclick="closeModal()" class="p-2 rounded-xl hover:bg-white/10 transition" aria-label="Fermer">✕</button>
+          </div>
+          <div class="p-6 space-y-5">
+            <p class="text-sm text-slate-700 leading-relaxed">
+              Le tournoi <strong>${escapeHtml(saved.name)}</strong> (${prog.done} / ${prog.total} matchs joués) et tous ses scores seront définitivement effacés de cet appareil.
+              Pensez à l'<strong>exporter en CSV</strong> avant si besoin.
+            </p>
+            <div class="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button type="button" onclick="closeModal()" class="px-5 py-3 rounded-xl font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Annuler</button>
+              <button type="button" onclick="deleteSavedTournament('${escapeHtml(saved.id)}')" class="px-5 py-3 rounded-xl font-bold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition">Supprimer</button>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+
+    function deleteSavedTournament(id) {
+      const saved = savedTournaments.find((x) => x.id === id);
+      savedTournaments = savedTournaments.filter((x) => x.id !== id);
+      persistSavedTournaments();
+      closeModal();
+      render();
+      if (saved) showToast(`Tournoi « ${saved.name} » supprimé.`, 'info');
+    }
+
+    /** Menu « Tournois en cours » (écran de configuration, sous le choix du mode) */
+    function renderSavedTournamentsSection() {
+      if (savedTournaments.length === 0) return '';
+      const list = savedTournaments.slice().sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+      const running = list.filter((t) => !getTournamentProgress(t).finished);
+      const finished = list.filter((t) => getTournamentProgress(t).finished);
+      const accent = (mode) => (mode === 'partnership' ? '#0F766E' : mode === 'competence' ? '#7C3AED' : '#1E40AF');
+
+      const card = (t) => {
+        const prog = getTournamentProgress(t);
+        const color = accent(t.mode);
+        const details = [
+          modeDisplayName(t.mode),
+          t.className ? `Classe ${t.className}` : null,
+          `${t.players.length} élèves`,
+          t.format === 'pools' ? `${t.numPools} poule${t.numPools > 1 ? 's' : ''}` : 'tous contre tous',
+          t.mode === 'competence' && (t.sets || 1) > 1 ? `${t.sets} manches` : null,
+        ].filter(Boolean);
+        return `
+          <div class="p-3.5 rounded-2xl bg-white border-2 shadow-xs space-y-2.5" style="border-color:${color}33">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-lg">${modeIcon(t.mode)}</span>
+                  <span class="text-sm sm:text-base font-black text-slate-900 truncate">${escapeHtml(t.name || defaultTournamentName(t))}</span>
+                  ${prog.finished ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800">Terminé</span>' : ''}
+                </div>
+                <div class="text-[11px] font-semibold text-slate-500 mt-0.5">${details.map(escapeHtml).join(' · ')}</div>
+                <div class="text-[11px] text-slate-400">Créé ${escapeHtml(formatDateTime(t.createdAt))} · modifié ${escapeHtml(formatDateTime(t.updatedAt || t.createdAt))}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="openRenameTournamentModal('${escapeHtml(t.id)}')" class="w-9 h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-black text-slate-600 transition" aria-label="Renommer" title="Renommer">✎</button>
+                <button type="button" onclick="confirmDeleteTournament('${escapeHtml(t.id)}')" class="w-9 h-9 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-xs font-black text-rose-600 transition" aria-label="Supprimer" title="Supprimer">🗑</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="flex-1 h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full rounded-full" style="width:${prog.pct}%;background:${color}"></div>
+              </div>
+              <span class="text-[11px] font-black tabular-nums text-slate-600 shrink-0">${prog.done} / ${prog.total} matchs</span>
+            </div>
+            <button type="button" onclick="resumeTournament('${escapeHtml(t.id)}')"
+              class="w-full py-2.5 rounded-xl text-sm font-black text-white shadow-sm active:scale-95 transition" style="background:${color}">
+              ${prog.finished ? '📊 Voir les résultats' : '▶ Reprendre le tournoi'}
+            </button>
+          </div>`;
+      };
+
+      return `
+        <section class="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-xl bg-[#F97316] text-white text-sm font-black flex items-center justify-center">⏱</span>
+              <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Tournois en cours</h2>
+            </div>
+            <span class="text-xs font-bold text-slate-500">${running.length} en cours${finished.length ? ` · ${finished.length} terminé${finished.length > 1 ? 's' : ''}` : ''}</span>
+          </div>
+          ${
+            running.length
+              ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-3">${running.map(card).join('')}</div>`
+              : `<p class="text-xs text-slate-500">Aucun tournoi en cours.</p>`
+          }
+          ${
+            finished.length
+              ? `<div class="space-y-2">
+                  <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Tournois terminés</div>
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${finished.map(card).join('')}</div>
+                </div>`
+              : ''
+          }
+        </section>
+      `;
     }
 
     function clampInt(val, min, max, fallback) {
@@ -849,7 +1073,13 @@
     }
 
     let savedClasses = loadSavedClasses();
+    let savedTournaments = loadSavedTournaments();
     let state = loadState();
+    // Un tournoi lancé avant cette mise à jour rejoint lui aussi « Tournois en cours »
+    if (state.tournament && !state.tournament.id) {
+      syncActiveTournament();
+      saveState();
+    }
 
     // ============================================================================
     // ACCESSEURS DE MODE & PARTICIPANTS EFFECTIFS
@@ -2339,6 +2569,8 @@
       const selectedClass = state.config.selectionMode === 'class' ? getSelectedClass() : null;
 
       state.tournament = {
+        id: makeTournamentId(),
+        name: '',
         mode: state.config.mode,
         format: usePools ? 'pools' : 'all',
         contracts: competence ? getCleanContracts() : [],
@@ -2358,6 +2590,7 @@
         completionCounter: 0,
         createdAt: Date.now(),
       };
+      state.tournament.name = defaultTournamentName(state.tournament);
 
       state.phase = 'tournament';
       state.ui.activeTab = 'tables';
@@ -3112,6 +3345,7 @@
 
     /** Réinitialise le tournoi en cours pour revenir au menu de configuration */
     function resetTournament(keepNames = true) {
+      if (state.tournament) syncActiveTournament(); // le tournoi reste dans « Tournois en cours »
       if (!keepNames) {
         const currentClassesSelection = state.config.selectionMode;
         const fresh = createDefaultState();
@@ -3126,7 +3360,7 @@
       saveState();
       closeModal();
       render();
-      showToast('Retour au menu de configuration.', 'info');
+      showToast('Tournoi enregistré dans « Tournois en cours ».', 'info');
     }
 
     // ============================================================================
@@ -3567,6 +3801,9 @@
               </button>
             </div>
           </section>
+
+          <!-- TOURNOIS EN COURS (enregistrés sur l'appareil) -->
+          ${renderSavedTournamentsSection()}
 
           <!-- ÉTAPE 2 : PARTICIPANTS (EFFECTIF OU LISTE DE CLASSE) -->
           <section class="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-5">
@@ -4440,9 +4677,9 @@
                 <button
                   type="button"
                   onclick="openResetConfirmModal()"
-                  class="px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/90 hover:bg-rose-600 text-white shadow-sm transition"
+                  class="px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-900 hover:bg-slate-100 shadow-sm transition"
                 >
-                  Nouveau / Mode
+                  ⌂ Menu
                 </button>
               </div>
             </div>
@@ -5985,12 +6222,12 @@
       openModal(`
         <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
           <div class="${partnership ? 'bg-teal-700' : 'bg-[#0F3D6E]'} px-6 py-4 text-white flex items-center justify-between">
-            <h2 class="text-lg font-extrabold">Nouveau tournoi / Changer de mode</h2>
+            <h2 class="text-lg font-extrabold">Revenir au menu</h2>
             <button type="button" onclick="closeModal()" class="p-2 rounded-xl hover:bg-white/10 transition" aria-label="Fermer">✕</button>
           </div>
           <div class="p-6 space-y-5">
             <p class="text-sm text-slate-700 leading-relaxed">
-              Voulez-vous quitter la session en cours pour revenir à l'écran de configuration ? Les scores de cette session seront effacés (pensez à <strong>exporter en CSV</strong> si besoin).
+              Ce tournoi reste <strong>enregistré</strong> avec tous ses scores : vous le retrouverez dans <strong>« Tournois en cours »</strong> sur l'écran d'accueil pour le reprendre quand vous voulez.
             </p>
 
             <label class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
@@ -6012,9 +6249,9 @@
               <button
                 type="button"
                 onclick="resetTournament(document.getElementById('reset-keep-names').checked)"
-                class="px-5 py-3 rounded-xl font-bold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition"
+                class="px-5 py-3 rounded-xl font-bold text-white bg-[#1E40AF] hover:bg-[#0F3D6E] shadow-sm transition"
               >
-                Retourner à la configuration
+                Revenir au menu
               </button>
             </div>
           </div>
