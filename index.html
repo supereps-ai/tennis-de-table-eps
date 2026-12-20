@@ -720,6 +720,11 @@
           mode: 'confrontation', // 'confrontation' | 'partnership' | 'competence'
           // Paramètres Mode Compétence : manches par match + contrats de jeu proposés aux élèves
           competenceSets: 1,
+          // Niveaux de maîtrise : nombre minimal de points contrat (insuffisante = en dessous de « fragile »)
+          levelThresholds: { 4: 6, 3: 4, 2: 2 },
+          // Points de classement : 'default' (barème d'origine) ou 'custom' (personnalisé)
+          pointsMode: 'default',
+          customPoints: { win: { 4: 5, 3: 4, 2: 3, 0: 2 }, loss: { 4: 4, 3: 3, 2: 2, 0: 1 } },
           contracts: [
             "Faire déplacer l'adversaire (gauche / droite)",
             'Jouer long, dans le fond de la table',
@@ -1405,27 +1410,64 @@
     /** Points d'un match en mode Compétence (7 points joués au total) */
     const COMPETENCE_MATCH_POINTS = 7;
 
-    /** Échelle : 4 très bonne > 3 satisfaisante > 2 fragile > 1 neutre > 0 insuffisante */
+    /** Échelle : 4 très bonne > 3 satisfaisante > 2 fragile > 0 insuffisante.
+        (Le niveau 1 « neutre » n'est plus attribué ; il reste lisible dans les anciens tournois.) */
     const COMPETENCE_LEVELS = {
-      4: { label: 'Très bonne maîtrise', short: 'Très bonne', letter: 'TB', rule: '6 ou 7 points contrat' },
-      3: { label: 'Maîtrise satisfaisante', short: 'Satisfaisante', letter: 'S', rule: '4 ou 5 points contrat' },
-      2: { label: 'Maîtrise fragile', short: 'Fragile', letter: 'F', rule: '2 ou 3 points contrat' },
-      1: { label: 'Neutre', short: 'Neutre', letter: '', rule: 'Aucun autre cas' },
-      0: { label: 'Maîtrise insuffisante', short: 'Insuffisante', letter: 'I', rule: '4 à 7 points classiques' },
+      4: { label: 'Très bonne maîtrise', short: 'Très bonne', letter: 'TB' },
+      3: { label: 'Maîtrise satisfaisante', short: 'Satisfaisante', letter: 'S' },
+      2: { label: 'Maîtrise fragile', short: 'Fragile', letter: 'F' },
+      1: { label: 'Neutre', short: 'Neutre', letter: '' },
+      0: { label: 'Maîtrise insuffisante', short: 'Insuffisante', letter: 'I' },
+    };
+    /** Niveaux attribués, du plus haut au plus bas */
+    const ACTIVE_LEVELS = [4, 3, 2, 0];
+
+    const DEFAULT_LEVEL_THRESHOLDS = { 4: 6, 3: 4, 2: 2 };
+    const DEFAULT_RANKING_POINTS = {
+      win: { 4: 5, 3: 4, 2: 3, 0: 2 },
+      loss: { 4: 4, 3: 3, 2: 2, 0: 1 },
     };
 
-    /** Niveau d'un joueur sur un match. En cas de conflit, le niveau le plus haut est gardé. */
-    function computeCompetenceLevel(contractPts, classicPts) {
-      const c = Number(contractPts) || 0;
-      const k = Number(classicPts) || 0;
-      if (c >= 6) return 4;
-      if (c >= 4) return 3;
-      if (c >= 2) return 2;
-      if (k >= 4) return 0;
-      return 1;
+    /** Seuils valides : 1 <= fragile < satisfaisante < très bonne <= 7 */
+    function sanitizeThresholds(raw) {
+      const d = DEFAULT_LEVEL_THRESHOLDS;
+      const v = (k) => clampInt(raw && raw[k], 1, COMPETENCE_MATCH_POINTS, d[k]);
+      const th = { 4: v(4), 3: v(3), 2: v(2) };
+      if (!(th[2] < th[3] && th[3] < th[4])) return { ...d };
+      return th;
     }
 
-    /** Case de couleur compacte du bilan : I, F, S, TB (case blanche vide = neutre) */
+    /** Seuils du tournoi en cours (figés au lancement), sinon ceux du menu de départ */
+    function getLevelThresholds(t = state.tournament) {
+      return sanitizeThresholds(t && t.levelThresholds ? t.levelThresholds : state.config.levelThresholds);
+    }
+
+    /** Plage de points contrat d'un niveau : [min, max] */
+    function levelRange(level, th) {
+      if (level === 4) return [th[4], COMPETENCE_MATCH_POINTS];
+      if (level === 3) return [th[3], th[4] - 1];
+      if (level === 2) return [th[2], th[3] - 1];
+      return [0, th[2] - 1];
+    }
+
+    function levelRule(level, th) {
+      const [a, b] = levelRange(level, th);
+      const pts = (n) => `point${n > 1 ? 's' : ''} contrat`;
+      if (a === b) return `${a} ${pts(a)}`;
+      return `${a} à ${b} ${pts(b)}`;
+    }
+
+    /** Niveau d'un joueur sur une manche, selon ses points contrat */
+    function computeCompetenceLevel(contractPts, classicPts, t = state.tournament) {
+      const c = Number(contractPts) || 0;
+      const th = getLevelThresholds(t);
+      if (c >= th[4]) return 4;
+      if (c >= th[3]) return 3;
+      if (c >= th[2]) return 2;
+      return 0;
+    }
+
+    /** Case de couleur compacte du bilan : I, F, S, TB */
     function levelBox(level, title = '') {
       if (level === null || level === undefined) {
         return `<span class="inline-flex items-center justify-center w-8 h-7 rounded-md border border-dashed border-slate-300 text-[11px] font-black text-slate-300">·</span>`;
@@ -1444,17 +1486,15 @@
       return `<span class="inline-block ${sz} rounded-full border font-extrabold whitespace-nowrap lvl-${level}" title="${info.label}">${info.short}</span>`;
     }
 
-    function renderPointsScale() {
+    function renderPointsScale(t = state.tournament) {
+      const table = getRankingPoints(t);
       const row = (label, won) => `
         <tr>
           <td class="py-1 pr-2 text-[11px] font-extrabold text-slate-700 whitespace-nowrap">${label}</td>
-          ${[4, 3, 2, 0, 1]
-            .map((lv) =>
-              !won || lv !== 1
-                ? `<td class="py-1 px-0.5 text-center"><span class="inline-block min-w-[56px] px-1.5 py-0.5 rounded-lg border text-[10px] font-black lvl-${lv}">${competencePoints(lv, won)} pt${competencePoints(lv, won) > 1 ? 's' : ''}</span></td>`
-                : `<td class="py-1 px-0.5 text-center text-[10px] text-slate-300">—</td>`
-            )
-            .join('')}
+          ${ACTIVE_LEVELS.map((lv) => {
+            const p = (won ? table.win : table.loss)[lv];
+            return `<td class="py-1 px-0.5 text-center"><span class="inline-block min-w-[56px] px-1.5 py-0.5 rounded-lg border text-[10px] font-black lvl-${lv}">${p} pt${p > 1 ? 's' : ''}</span></td>`;
+          }).join('')}
         </tr>`;
       return `
         <div class="overflow-x-auto">
@@ -1462,7 +1502,7 @@
             <thead>
               <tr class="text-[10px] font-bold text-slate-500">
                 <th></th>
-                ${[4, 3, 2, 0, 1].map((lv) => `<th class="px-0.5 text-center font-bold">${COMPETENCE_LEVELS[lv].short}</th>`).join('')}
+                ${ACTIVE_LEVELS.map((lv) => `<th class="px-0.5 text-center font-bold">${COMPETENCE_LEVELS[lv].short}</th>`).join('')}
               </tr>
             </thead>
             <tbody>
@@ -1474,29 +1514,162 @@
       `;
     }
 
-    function renderLevelLegend() {
+    function renderLevelLegend(t = state.tournament) {
+      const th = getLevelThresholds(t);
       return `
         <div class="flex flex-wrap items-center gap-1.5">
-          ${[4, 3, 2, 1, 0]
-            .map(
-              (lv) => `<span class="inline-flex items-center gap-1.5 pr-2 text-[10px] font-bold text-slate-700">
+          ${ACTIVE_LEVELS.map(
+            (lv) => `<span class="inline-flex items-center gap-1.5 pr-2 text-[10px] font-bold text-slate-700">
                 ${levelBox(lv)}
-                <span><strong>${COMPETENCE_LEVELS[lv].short}</strong> · ${COMPETENCE_LEVELS[lv].rule}</span>
+                <span><strong>${COMPETENCE_LEVELS[lv].short}</strong> · ${levelRule(lv, th)}</span>
               </span>`
-            )
-            .join('')}
+          ).join('')}
         </div>
       `;
     }
 
+    /** Barème personnalisé lisible (0 à 20 points), complété par le barème d'origine */
+    function sanitizeRankingPoints(raw) {
+      const out = { win: {}, loss: {} };
+      ['win', 'loss'].forEach((k) => {
+        ACTIVE_LEVELS.forEach((lv) => {
+          out[k][lv] = clampInt(raw && raw[k] && raw[k][lv], 0, 20, DEFAULT_RANKING_POINTS[k][lv]);
+        });
+      });
+      return out;
+    }
+
+    /** Points de classement : ceux figés dans le tournoi, sinon ceux du menu (par défaut ou personnalisés) */
+    function getRankingPoints(t = state.tournament) {
+      if (t && t.rankingPoints) return sanitizeRankingPoints(t.rankingPoints);
+      if (t && t.mode === 'competence') return sanitizeRankingPoints(DEFAULT_RANKING_POINTS); // tournoi d'avant ce réglage
+      if (state.config.pointsMode === 'custom') return sanitizeRankingPoints(state.config.customPoints);
+      return sanitizeRankingPoints(DEFAULT_RANKING_POINTS);
+    }
+
     /** Points de classement d'une manche selon le niveau atteint et le résultat */
-    const COMPETENCE_RANKING_POINTS = {
-      win: { 4: 5, 3: 4, 2: 3, 0: 2, 1: 2 }, // (un vainqueur atteint toujours au moins une zone)
-      loss: { 4: 4, 3: 3, 2: 2, 0: 1, 1: 0 },
-    };
-    function competencePoints(level, won) {
-      const table = won ? COMPETENCE_RANKING_POINTS.win : COMPETENCE_RANKING_POINTS.loss;
-      return table[level] ?? 0;
+    function competencePoints(level, won, t = state.tournament) {
+      const table = getRankingPoints(t);
+      if (level === 1) return won ? table.win[0] : 0; // ancien niveau « neutre »
+      return (won ? table.win : table.loss)[level] ?? 0;
+    }
+
+    /** Réglage d'un seuil de niveau (menu de départ) */
+    function setLevelThreshold(level, value) {
+      const th = getLevelThresholds(null);
+      const n = parseInt(value, 10);
+      if (level === 0) th[2] = n + 1; // « insuffisante » se règle par son maximum
+      else th[level] = n;
+      if (!(th[2] >= 1 && th[2] < th[3] && th[3] < th[4] && th[4] <= COMPETENCE_MATCH_POINTS)) {
+        showToast('Les niveaux doivent se suivre sans se chevaucher.', 'warning');
+        render();
+        return;
+      }
+      state.config.levelThresholds = th;
+      saveState();
+      render();
+    }
+
+    function resetLevelThresholds() {
+      state.config.levelThresholds = { ...DEFAULT_LEVEL_THRESHOLDS };
+      saveState();
+      render();
+    }
+
+    function setPointsMode(mode) {
+      if (!['default', 'custom'].includes(mode)) return;
+      state.config.pointsMode = mode;
+      if (mode === 'custom') state.config.customPoints = sanitizeRankingPoints(state.config.customPoints);
+      saveState();
+      render();
+    }
+
+    function setCustomPoint(kind, level, value) {
+      const pts = sanitizeRankingPoints(state.config.customPoints);
+      pts[kind][level] = clampInt(value, 0, 20, pts[kind][level]);
+      state.config.customPoints = pts;
+      saveState();
+      render();
+    }
+
+    /** Réglage des niveaux de maîtrise (menu de départ) */
+    function renderLevelSettings() {
+      const th = getLevelThresholds(null);
+      const sel = (level, current, min, max) => `
+        <select onchange="setLevelThreshold(${level}, this.value)" class="px-1.5 py-1 rounded-lg bg-white border border-violet-200 text-xs font-black text-slate-900 focus:border-violet-600 focus:outline-none" aria-label="${COMPETENCE_LEVELS[level].label}">
+          ${Array.from({ length: max - min + 1 }, (_, i) => min + i)
+            .map((n) => `<option value="${n}" ${n === current ? 'selected' : ''}>${n}</option>`)
+            .join('')}
+        </select>`;
+      const rows = ACTIVE_LEVELS.map((lv) => {
+        const [a, b] = levelRange(lv, th);
+        let control;
+        if (lv === 0) control = `de 0 à ${sel(0, b, 0, th[3] - 2)}`;
+        else if (lv === 2) control = `de ${sel(2, a, 1, th[3] - 1)} à ${b}`;
+        else if (lv === 3) control = `de ${sel(3, a, th[2] + 1, th[4] - 1)} à ${b}`;
+        else control = `de ${sel(4, a, th[3] + 1, COMPETENCE_MATCH_POINTS)} à ${b}`;
+        return `
+          <div class="flex items-center gap-2">
+            ${levelBox(lv)}
+            <span class="flex-1 min-w-0 text-[11px] font-extrabold text-slate-700">${COMPETENCE_LEVELS[lv].label}</span>
+            <span class="text-[11px] font-bold text-slate-600 whitespace-nowrap">${control} pts contrat</span>
+          </div>`;
+      }).join('');
+      const isDefault = th[4] === DEFAULT_LEVEL_THRESHOLDS[4] && th[3] === DEFAULT_LEVEL_THRESHOLDS[3] && th[2] === DEFAULT_LEVEL_THRESHOLDS[2];
+      return `
+        <div class="space-y-1.5">${rows}</div>
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-[11px] text-slate-500">Nombre de points contrat marqués dans la manche (sur ${COMPETENCE_MATCH_POINTS}).</p>
+          ${isDefault ? '' : `<button type="button" onclick="resetLevelThresholds()" class="shrink-0 px-2 py-1 rounded-lg border border-violet-200 bg-white text-[11px] font-extrabold text-violet-800 hover:bg-violet-100">↺ Par défaut</button>`}
+        </div>`;
+    }
+
+    /** Choix du barème des points de classement (menu de départ) */
+    function renderPointsSettings() {
+      const custom = state.config.pointsMode === 'custom';
+      const btn = (mode, label) => `<button type="button" onclick="setPointsMode('${mode}')" class="flex-1 py-2 rounded-xl text-xs font-black border-2 transition ${
+        state.config.pointsMode === mode || (mode === 'default' && !custom) ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-violet-200 text-violet-800 hover:bg-violet-100'
+      }">${label}</button>`;
+      let body;
+      if (!custom) {
+        body = renderPointsScale(null);
+      } else {
+        const pts = getRankingPoints(null);
+        const row = (label, kind) => `
+          <tr>
+            <td class="py-1 pr-2 text-[11px] font-extrabold text-slate-700 whitespace-nowrap">${label}</td>
+            ${ACTIVE_LEVELS.map(
+              (lv) => `<td class="py-1 px-0.5 text-center">
+                <input type="number" inputmode="numeric" min="0" max="20" value="${pts[kind][lv]}"
+                  onchange="setCustomPoint('${kind}', ${lv}, this.value)"
+                  aria-label="${label} · ${COMPETENCE_LEVELS[lv].short}"
+                  class="w-14 px-1 py-1 rounded-lg border-2 text-center text-xs font-black lvl-${lv}" />
+              </td>`
+            ).join('')}
+          </tr>`;
+        body = `
+          <div class="overflow-x-auto">
+            <table class="text-left">
+              <thead>
+                <tr class="text-[10px] font-bold text-slate-500">
+                  <th></th>
+                  ${ACTIVE_LEVELS.map((lv) => `<th class="px-0.5 text-center font-bold">${COMPETENCE_LEVELS[lv].short}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${row('Manche gagnée', 'win')}
+                ${row('Manche perdue', 'loss')}
+              </tbody>
+            </table>
+          </div>
+          <p class="text-[11px] text-slate-500">Touchez une case pour changer le nombre de points (0 à 20).</p>`;
+      }
+      return `
+        <div class="flex gap-2">
+          ${btn('default', 'Barème par défaut')}
+          ${btn('custom', 'Personnalisé')}
+        </div>
+        ${body}`;
     }
 
     /** Nombre de manches par match (1, 2 ou 3) */
@@ -1643,12 +1816,11 @@
           </div>
           <div class="pt-1 space-y-1.5">
             <span class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Niveaux de maîtrise (sur chaque manche)</span>
-            ${renderLevelLegend()}
-            <p class="text-[11px] text-slate-500">En cas de conflit entre deux niveaux, le plus haut est gardé.</p>
+            ${renderLevelSettings()}
           </div>
           <div class="pt-1 space-y-1.5">
             <span class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Points de classement (par manche)</span>
-            ${renderPointsScale()}
+            ${renderPointsSettings()}
           </div>
         </div>
       `;
@@ -2578,6 +2750,8 @@
         contracts: competence ? getCleanContracts() : [],
         matchPoints: COMPETENCE_MATCH_POINTS,
         sets: getSetsPerMatch(null),
+        levelThresholds: competence ? getLevelThresholds(null) : undefined,
+        rankingPoints: competence ? getRankingPoints(null) : undefined,
         numPools,
         className: selectedClass ? selectedClass.name : null,
         players,

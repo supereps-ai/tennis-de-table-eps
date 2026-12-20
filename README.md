@@ -19,23 +19,23 @@ Une fois installée, l'icône **Ping EPS** apparaît sur l'écran d'accueil et l
   - avant chaque match, chaque joueur choisit son **contrat de jeu** dans une liste préparée par le professeur ;
   - un match se joue en **1, 2 ou 3 manches** ; chaque manche est gagnée par le premier à **7 points** (contrat + classiques) ;
   - chaque point marqué est noté **« contrat »** ou **« classique »**, et le contrat peut changer d'une manche à l'autre ;
-  - niveau de maîtrise obtenu à chaque manche :
+  - niveau de maîtrise obtenu à chaque manche, selon le nombre de **points contrat** marqués (seuils **réglables** dans « 🎯 Contrats de jeu proposés ») :
 
-    | Niveau | Condition |
+    | Niveau | Par défaut |
     |---|---|
     | 🟩 Très bonne maîtrise (vert foncé) | 6 ou 7 points contrat |
     | 🟢 Maîtrise satisfaisante (vert clair) | 4 ou 5 points contrat |
     | 🟨 Maîtrise fragile (jaune) | 2 ou 3 points contrat |
-    | 🟥 Maîtrise insuffisante (rouge) | 4 à 7 points classiques |
-    | ⬜ Neutre (blanc) | tous les autres cas |
+    | 🟥 Maîtrise insuffisante (rouge) | 0 ou 1 point contrat |
 
-    En cas de conflit entre deux niveaux, le plus haut est gardé.
-  - points de classement à chaque manche :
+  - points de classement à chaque manche : **barème par défaut** ci-dessous, ou **barème personnalisé** (chaque case modifiable, de 0 à 20) :
 
-    | Résultat de la manche | Très bonne | Satisfaisante | Fragile | Insuffisante | Aucune zone |
-    |---|---|---|---|---|---|
-    | Manche gagnée | 5 | 4 | 3 | 2 | — |
-    | Manche perdue | 4 | 3 | 2 | 1 | 0 |
+    | Résultat de la manche | Très bonne | Satisfaisante | Fragile | Insuffisante |
+    |---|---|---|---|---|
+    | Manche gagnée | 5 | 4 | 3 | 2 |
+    | Manche perdue | 4 | 3 | 2 | 1 |
+
+    Les niveaux et le barème sont figés au lancement de la séance : les modifier ensuite ne change pas un tournoi en cours.
 
   - bilan de l'élève : sa compétence **selon chaque contrat joué**, puis le détail de chaque match, manche par manche.
   - onglet **🎯 Bilan par contrat** :
